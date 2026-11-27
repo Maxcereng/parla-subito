@@ -1,3 +1,4 @@
+window.onerror = (msg, url, line) => alert("Error: " + msg + " (Línea " + line + ")");
 /* =====================================================================
    js/app.js — Controlador principal de vistas, Quests, Badges y Estadísticas
    ===================================================================== */
