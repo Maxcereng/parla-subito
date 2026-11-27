@@ -54,7 +54,6 @@ export function loadState() {
     const parsed = JSON.parse(raw);
     const base = createDefaultState();
 
-    // Fusión segura para conservar tu progreso previo de Sprint 1-3 sin perder datos
     return {
       ...base,
       ...parsed,
@@ -86,6 +85,41 @@ export function replaceAppState(newState) {
 
 export function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+}
+
+/* =====================================================================
+   VALIDACIÓN Y BORRADO DE FRASES REALES ("OÍ ALGO")
+   ===================================================================== */
+export function validateRealPhrase(heardIt, meaningEs) {
+  const cleanIt = heardIt.trim();
+  const cleanEs = meaningEs.trim();
+
+  const hasLettersIt = /[a-zA-ZàèéìòóùÀÈÉÌÒÓÙ]{2,}/.test(cleanIt);
+  const hasLettersEs = /[a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,}/.test(cleanEs);
+  const notRepeatedChars = !/^(.)\1{3,}$/.test(cleanIt.replace(/\s+/g, ""));
+
+  if (!hasLettersIt || !notRepeatedChars || cleanIt.length > 80) {
+    return { ok: false, reason: "Escribe una palabra o frase real en italiano (ej. 'Che sfiga!' o 'Ci sta')." };
+  }
+  if (!hasLettersEs || cleanEs.length > 100) {
+    return { ok: false, reason: "Agrega un significado claro en español (ej. '¡Qué mala suerte!')." };
+  }
+  const duplicate = appState.realErrors.some(
+    (e) => e.heardIt.toLowerCase() === cleanIt.toLowerCase()
+  );
+  if (duplicate) {
+    return { ok: false, reason: "Esa frase ya la tienes guardada en tu lista." };
+  }
+  return { ok: true };
+}
+
+export function deleteRealError(errorId) {
+  appState.realErrors = appState.realErrors.filter((e) => e.id !== errorId);
+  delete appState.srs[errorId];
+  if (appState.stats && appState.stats.weakCounts) {
+    delete appState.stats.weakCounts[errorId];
+  }
+  saveState();
 }
 
 /* =====================================================================
@@ -131,7 +165,6 @@ export function buildQuestionFromRealError(errObj) {
     "No tengo ni idea"
   ].filter((d) => d.toLowerCase() !== errObj.meaningEs.toLowerCase());
 
-  // Mezcla rápida local sin dependencias circulares
   const shuffledDistractors = distractorsPool.sort(() => Math.random() - 0.5).slice(0, 3);
   const options = [errObj.meaningEs, ...shuffledDistractors];
 
@@ -139,11 +172,11 @@ export function buildQuestionFromRealError(errObj) {
     id: errObj.id,
     level: "REAL",
     week: "REAL",
-    topic: "oido_en_calle",
+    topic: errObj.context || "calle",
     type: "real_error",
     skill: "comprension",
     modes: ["srs", "real_errors"],
-    prompt: `Oíste esto con tus amigos: "${errObj.heardIt}". ¿Qué significa?`,
+    prompt: `Oíste esto (${errObj.context || "calle"}): "${errObj.heardIt}". ¿Qué significa?`,
     speak: errObj.heardIt,
     phonetic: errObj.heardIt,
     options,
