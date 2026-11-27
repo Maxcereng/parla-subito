@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Parla Subito — Italiano Cotidiano</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Parla Subito" />
+  <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="modulepreload" href="./js/app.js" />
+  <link rel="modulepreload" href="./js/data.js" />
+  <link rel="modulepreload" href="./js/state.js" />
+  <link rel="modulepreload" href="./js/gamification.js" />
+  <link rel="modulepreload" href="./js/quiz.js" />
+</head>
+<body>
+
+  <header class="topbar" aria-label="Estado del jugador">
+    <div class="stat-pill badge-level" id="ui-level">Nv. 1 · N1</div>
+    <div class="stat-pill" id="ui-xp" aria-label="Puntos de experiencia">⚡ 0 XP</div>
+    <div class="stat-pill" id="ui-streak" aria-label="Racha diaria">🔥 0d ❄️</div>
+    <div class="stat-pill" id="ui-hearts" aria-label="Vidas restantes">❤️ 5</div>
+  </header>
+
+  <main>
+    <!-- VISTA 1: INICIO -->
+    <section id="view-home" class="view active" aria-labelledby="title-home">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+          <div>
+            <h1 id="title-home">Ciao! Listo para 3 min</h1>
+            <p class="muted" id="ui-subtitle">Meta diaria: 10-15 min en micro-misiones.</p>
+          </div>
+          <button type="button" class="stat-pill" id="btn-quick-theme" aria-label="Cambiar contraste pantalla">☀️ Sol</button>
+        </div>
+
+        <button type="button" class="btn btn-primary" id="btn-start-mission" style="margin-top:12px;">
+          ▶ Misión rápida (3 min · 10 preguntas)
+        </button>
+
+        <button type="button" class="btn btn-amber" id="btn-start-srs" style="margin-top:10px; display:none;">
+          🧠 Repaso pendiente (<span id="ui-due-count">0</span> tarjetas)
+        </button>
+
+        <div class="leitner-boxes" id="ui-leitner-boxes" aria-label="Progreso de cajas de memoria"></div>
+        <div class="offline-pill" id="ui-sw-status">⏳ Verificando modo offline...</div>
+      </div>
+
+      <div class="card">
+        <h2>🎯 Quests de hoy</h2>
+        <div id="ui-quests-list"></div>
+      </div>
+
+      <h2 style="margin: 16px 0 10px 2px;">Mapa de 10 semanas</h2>
+      <div id="ui-weeks-list"></div>
+    </section>
+
+    <!-- VISTA 2: MODOS ESPECIALES -->
+    <section id="view-modes" class="view" aria-labelledby="title-modes">
+      <h1 id="title-modes">Modos situacionales</h1>
+      <p class="muted" style="margin-bottom:14px;">Entrena justo el italiano que vas a usar en los próximos 10 minutos.</p>
+
+      <div class="card">
+        <h2>⚽ Modo Cancha</h2>
+        <p class="muted">Audio rápido y botones gigantes sin leer mucho. Ideal de pie antes de jugar.</p>
+        <button type="button" class="btn btn-cancha" id="btn-mode-cancha">Entrar a Modo Cancha</button>
+      </div>
+
+      <div class="card">
+        <h2>🍻 Modo Noche</h2>
+        <p class="muted">Pedir en el bar, despedidas, armar planes y jerga coloquial con amigos.</p>
+        <button type="button" class="btn btn-noche" id="btn-mode-noche">Entrar a Modo Noche</button>
+      </div>
+
+      <div class="card">
+        <h2>🤬 Parolacce (Solo comprensión)</h2>
+        <div class="cultural-alert">
+          <strong>⚠️ Nota cultural clave:</strong> En Italia las <em>bestemmie</em> (insultos religiosos, ej. <em>porco d**</em>) son ofensas graves incluso en la cancha y nunca se usan como broma normal. Aquí entrenarás solo comprensión pasiva y sustitutos seguros.
+        </div>
+        <label style="display:flex; align-items:center; gap:10px; min-height:44px; margin:8px 0; cursor:pointer;">
+          <input type="checkbox" id="chk-vulgar" style="width:22px; height:22px;" />
+          <span>Mostrar expresiones vulgares reales (solo comprensión)</span>
+        </label>
+        <button type="button" class="btn" id="btn-mode-parolacce">Practicar comprensión segura</button>
+      </div>
+    </section>
+
+    <!-- VISTA 3: ERRORES REALES -->
+    <section id="view-errors" class="view" aria-labelledby="title-errors">
+      <h1 id="title-errors">Apuntar algo que oí</h1>
+      <p class="muted" style="margin-bottom:12px;">¿Soltaron una frase en el partido o en el bar? Guárdala en 5 segundos y entrará en tus repasos SRS.</p>
+
+      <form id="form-real-error" class="card">
+        <label for="inp-heard" style="font-weight:700; display:block; margin-bottom:4px;">¿Qué oíste en italiano? (como te suene)</label>
+        <input type="text" id="inp-heard" placeholder="Ej. Che sfiga! / Ci sta" required />
+
+        <label for="inp-meaning" style="font-weight:700; display:block; margin-bottom:4px;">¿Qué significa en español?</label>
+        <input type="text" id="inp-meaning" placeholder="Ej. ¡Qué mala suerte!" required />
+
+        <label for="sel-error-context" style="font-weight:700; display:block; margin-bottom:4px;">¿Dónde lo oíste?</label>
+        <select id="sel-error-context">
+          <option value="⚽ Cancha">⚽ Cancha</option>
+          <option value="🍻 Bar / Noche">🍻 Bar / Noche</option>
+          <option value="🎓 Uni / Estudio">🎓 Uni / Estudio</option>
+          <option value="🗣️ Calle">🗣️ Calle</option>
+        </select>
+
+        <button type="submit" class="btn btn-primary">+ Guardar como tarjeta de repaso</button>
+      </form>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">Tus frases (<span id="ui-error-count">0</span>)</h2>
+        <button type="button" class="btn week-btn btn-amber" id="btn-practice-errors" style="display:none;">
+          ▶ Repasar ahora
+        </button>
+      </div>
+      <div id="ui-errors-list"></div>
+    </section>
+
+    <!-- VISTA 4: PERFIL, ESTADÍSTICAS, BADGES Y AJUSTES -->
+    <section id="view-profile" class="view" aria-labelledby="title-profile">
+      <h1 id="title-profile">Tu progreso y perfil</h1>
+
+      <div class="card">
+        <h2>📊 Estadísticas</h2>
+        <div class="stats-grid" id="ui-stats-grid"></div>
+        <h3 style="font-size:0.95rem; margin-top:14px;">Frases a reforzar</h3>
+        <div id="ui-weak-words"></div>
+      </div>
+
+      <div class="card">
+        <h2>🏅 Logros desbloqueados</h2>
+        <div class="badges-grid" id="ui-badges-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Pantalla y voz humana iOS</h2>
+        <label for="sel-theme" class="muted" style="display:block; margin-bottom:4px;">Contraste de pantalla</label>
+        <select id="sel-theme" aria-label="Seleccionar tema visual">
+          <option value="auto">Automático (según iPhone)</option>
+          <option value="dark">Oscuro siempre</option>
+          <option value="sun">☀️ Modo Sol / Alto contraste</option>
+        </select>
+
+        <label for="sel-tts-rate" class="muted" style="display:block; margin-bottom:4px;">Velocidad de voz italiana</label>
+        <select id="sel-tts-rate" aria-label="Velocidad de pronunciación">
+          <option value="0.75">0.75x (Lenta, para captar cada sílaba)</option>
+          <option value="0.9">0.90x (Natural clara — recomendada)</option>
+          <option value="1.1">1.10x (Ritmo rápido de calle)</option>
+        </select>
+        <p class="muted" style="font-size:0.82rem; margin:4px 0 0 0;">
+          💡 Para voz italiana más natural sin internet: en tu iPhone ve a <strong>Ajustes → Accesibilidad → Contenido leído → Voces → Italiano</strong> y descarga <em>Federica (Mejorada)</em> o <em>Luca</em>.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Respaldo de progreso (JSON)</h2>
+        <p class="muted">Exporta tu progreso por si cambias de celular o borras caché.</p>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;">
+          <button type="button" class="btn" id="btn-export">⬇ Exportar</button>
+          <button type="button" class="btn" id="btn-import">⬆ Importar</button>
+        </div>
+        <input type="file" id="file-import" accept=".json" style="display:none;" />
+      </div>
+    </section>
+
+    <!-- VISTA 4.5: MINIJUEGO DE CALENTAMIENTO -->
+    <section id="view-warmup" class="view" aria-label="Calentamiento de vocabulario">
+      <div class="card">
+        <span class="week-tag">⚡ Calentamiento rápido (20 seg)</span>
+        <h1 style="margin-top:4px;">Conecta cada palabra nueva</h1>
+        <p class="muted" id="warmup-status">Toca una palabra en italiano y luego su significado en español.</p>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px;">
+          <div id="warmup-col-it" style="display:flex; flex-direction:column; gap:10px;"></div>
+          <div id="warmup-col-es" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
+      </div>
+
+      <button type="button" class="btn" id="btn-warmup-skip" style="margin-top:auto;">
+        Saltar calentamiento →
+      </button>
+    </section>
+
+    <!-- VISTA 5: MOTOR DE TEST -->
+    <section id="view-quiz" class="view" aria-label="Sesión de práctica">
+      <div class="quiz-header">
+        <button type="button" class="btn btn-quit" id="btn-quiz-exit" aria-label="Salir del test">✕</button>
+        <div class="progress-track">
+          <div class="progress-fill" id="quiz-progress-fill"></div>
+        </div>
+        <span style="font-weight:800; font-size:0.9rem;" id="quiz-counter">1/10</span>
+      </div>
+
+      <div class="card" id="quiz-card">
+        <div class="quiz-meta" id="quiz-meta"></div>
+        <div id="quiz-scene" style="display:none; margin:8px 0;"></div>
+        <div class="quiz-prompt" id="quiz-prompt"></div>
+
+        <div class="quiz-phonetic" id="quiz-phonetic"></div>
+        <button type="button" class="btn" id="btn-speak" style="width:auto; min-height:44px; padding:6px 14px; font-size:0.92rem; margin-top:4px;">
+          🔊 Escuchar frase
+        </button>
+
+        <div class="options-grid" id="quiz-options"></div>
+
+        <div class="feedback-box" id="quiz-feedback" role="status" aria-live="polite">
+          <strong id="fb-title" style="display:block; margin-bottom:4px;"></strong>
+          <div id="fb-note" style="font-size:0.94rem;"></div>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="btn-quiz-next" style="display:none; margin-top:auto;">
+        Continuar →
+      </button>
+    </section>
+
+    <!-- VISTA 6: RESULTADOS -->
+    <section id="view-results" class="view" aria-label="Resultados de sesión">
+      <div class="card" style="text-align:center;">
+        <div id="res-emoji" style="font-size:3rem; margin-bottom:6px;">🏆</div>
+        <h1 id="res-title">¡Nivel superado!</h1>
+        <p class="muted" id="res-subtitle"></p>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:16px 0;">
+          <div class="card" style="margin:0;">
+            <div class="muted">Precisión</div>
+            <div id="res-score" style="font-size:1.6rem; font-weight:800;">90%</div>
+          </div>
+          <div class="card" style="margin:0;">
+            <div class="muted">XP ganados</div>
+            <div id="res-xp" style="font-size:1.6rem; font-weight:800; color:var(--green);">+45 XP</div>
+          </div>
+        </div>
+
+        <div id="res-mistakes-box" style="text-align:left; margin-top:12px;"></div>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="btn-res-retry" style="margin-bottom:10px; display:none;">
+        🔁 Repasar fallos y reintentar
+      </button>
+      <button type="button" class="btn" id="btn-res-home">
+        Volver al mapa
+      </button>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Navegación principal">
+    <button type="button" class="nav-btn active" data-target="view-home">
+      <span class="nav-icon">🗺️</span>
+      <span>Mapa</span>
+    </button>
+    <button type="button" class="nav-btn" data-target="view-modes">
+      <span class="nav-icon">⚽</span>
+      <span>Modos</span>
+    </button>
+    <button type="button" class="nav-btn" data-target="view-errors">
+      <span class="nav-icon">⚡</span>
+      <span>Oí algo</span>
+    </button>
+    <button type="button" class="nav-btn" data-target="view-profile">
+      <span class="nav-icon">👤</span>
+      <span>Perfil</span>
+    </button>
+  </nav>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
