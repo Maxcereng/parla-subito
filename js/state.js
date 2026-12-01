@@ -1,8 +1,8 @@
 /* =====================================================================
-   js/state.js — Estado persistente versionado, migraciones y motor SRS
+   js/state.js — Estado persistente v3 (50 sub-niveles S1-N1..S10-N5 + SRS)
    ===================================================================== */
 
-import { ITEMS_BANK } from "./data.js";
+import { ITEMS_BANK, WEEKS_PLAN, SUBLEVELS_META } from "./data.js";
 
 export const STORAGE_KEY = "parla_subito_v1";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -12,14 +12,31 @@ export function getTodayStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function getOrderedNodes() {
+  const nodes = [];
+  WEEKS_PLAN.forEach((w) => {
+    SUBLEVELS_META.forEach((sub) => {
+      nodes.push({
+        key: `${w.id}_${sub.id}`,
+        weekId: w.id,
+        subId: sub.id,
+        weekTitle: w.title,
+        subLabel: sub.label
+      });
+    });
+  });
+  return nodes;
+}
+
 export function createDefaultState() {
   return {
-    version: 2,
+    version: 3,
     profile: {
       xp: 0,
       playerLevel: 1,
       currentContentLevel: "N1",
       unlockedWeekIndex: 0,
+      unlockedNodeIndex: 0,
       hearts: 5,
       lastHeartAt: Date.now(),
       streak: 0,
@@ -32,6 +49,7 @@ export function createDefaultState() {
       }
     },
     weeks: {},
+    subLevels: {},
     srs: {},
     realErrors: [],
     dailyQuests: null,
@@ -54,10 +72,10 @@ export function loadState() {
     const parsed = JSON.parse(raw);
     const base = createDefaultState();
 
-    return {
+    const merged = {
       ...base,
       ...parsed,
-      version: 2,
+      version: 3,
       profile: {
         ...base.profile,
         ...(parsed.profile || {}),
@@ -66,11 +84,23 @@ export function loadState() {
           ...((parsed.profile && parsed.profile.settings) || {})
         }
       },
+      subLevels: parsed.subLevels || {},
       stats: {
         ...base.stats,
         ...(parsed.stats || {})
       }
     };
+
+    // Migración suave: si el usuario ya tenía unlockedWeekIndex > 0 y no tenía unlockedNodeIndex
+    if (
+      typeof parsed.profile?.unlockedNodeIndex !== "number" &&
+      typeof parsed.profile?.unlockedWeekIndex === "number" &&
+      parsed.profile.unlockedWeekIndex > 0
+    ) {
+      merged.profile.unlockedNodeIndex = Math.min(49, parsed.profile.unlockedWeekIndex * 5);
+    }
+
+    return merged;
   } catch (e) {
     return createDefaultState();
   }
@@ -85,6 +115,12 @@ export function replaceAppState(newState) {
 
 export function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+}
+
+export function getNextUnlockedNode() {
+  const nodes = getOrderedNodes();
+  const idx = Math.min(nodes.length - 1, Math.max(0, appState.profile.unlockedNodeIndex || 0));
+  return { ...nodes[idx], index: idx };
 }
 
 /* =====================================================================
@@ -180,6 +216,12 @@ export function buildQuestionFromRealError(errObj) {
     speak: errObj.heardIt,
     phonetic: errObj.heardIt,
     options,
+    optionNotes: [
+      `¡Exacto! Lo apuntaste el ${errObj.createdAt}: "${errObj.heardIt}" = ${errObj.meaningEs}.`,
+      "Incorrecto: ese no es el significado que guardaste para esta frase.",
+      "Incorrecto: revisa tu libreta de 'Oí algo'.",
+      "Incorrecto: esa es otra expresión cotidiana."
+    ],
     answer: 0,
     note: `Apuntado por ti el ${errObj.createdAt}: "${errObj.heardIt}" → ${errObj.meaningEs}.`
   };

@@ -1,14 +1,22 @@
 /* =====================================================================
-   js/quiz.js — Calentamiento + Voz humana iOS + Escenas Ordenar/Conjugar
+   js/quiz.js — Motor 500 ejercicios (S1-N1..S10-N5), Explicación por
+                opción elegida, Píldoras tocables, Lecturas y Gramática
    ===================================================================== */
 
-import { ITEMS_BANK, WEEKS_PLAN, BADGES_CATALOG } from "./data.js";
+import {
+  ITEMS_BANK,
+  WEEKS_PLAN,
+  BADGES_CATALOG,
+  READINGS_BANK,
+  GRAMMAR_MODULES
+} from "./data.js";
 import {
   appState,
   saveState,
   updateSrsItem,
   getDueItems,
-  buildQuestionFromRealError
+  buildQuestionFromRealError,
+  getOrderedNodes
 } from "./state.js";
 import {
   syncHeartsRegen,
@@ -25,15 +33,11 @@ export function setOnQuizFinish(cb) {
   onQuizFinishCallback = cb;
 }
 
-/* =====================================================================
-   1. AUDIO TTS EN ITALIANO (Prioriza voces humanas Enhanced/Premium de Apple)
-   ===================================================================== */
 function pickBestItalianVoice() {
   const voices = window.speechSynthesis.getVoices();
   const itVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("it"));
   if (itVoices.length === 0) return null;
 
-  // En iOS, las voces más naturales contienen "Enhanced", "Premium", "Federica", "Luca" o "Alice"
   const preferred = itVoices.find((v) =>
     /enhanced|premium|federica|luca|alice/i.test(v.name)
   );
@@ -70,12 +74,21 @@ function prepareQuestionInstance(item, isRetry = false) {
       isRetry
     };
   }
-  const correctText = item.options[item.answer];
-  const shuffledOptions = shuffleArray(item.options);
+
+  // Emparejamos cada opción con su explicación individual antes de barajar
+  const pairedOptions = item.options.map((text, idx) => ({
+    text,
+    note: (item.optionNotes && item.optionNotes[idx]) || item.note,
+    isCorrect: idx === item.answer
+  }));
+
+  const shuffledPairs = shuffleArray(pairedOptions);
+
   return {
     ...item,
-    shuffledOptions,
-    correctIndex: shuffledOptions.indexOf(correctText),
+    shuffledOptions: shuffledPairs.map((p) => p.text),
+    shuffledOptionNotes: shuffledPairs.map((p) => p.note),
+    correctIndex: shuffledPairs.findIndex((p) => p.isCorrect),
     isRetry
   };
 }
@@ -87,17 +100,18 @@ function buildQuestionPool(config) {
     pool = shuffleArray(getDueItems());
   } else if (config.mode === "real_errors") {
     pool = shuffleArray(appState.realErrors.map(buildQuestionFromRealError));
-  } else if (config.mode === "week") {
-    const weekObj = WEEKS_PLAN.find((w) => w.id === config.weekId);
-    const exactWeek = ITEMS_BANK.filter((it) => it.week === config.weekId && !it.isVulgar);
-    const sameLevel = ITEMS_BANK.filter(
-      (it) => it.level === weekObj.level && it.week !== config.weekId && !it.isVulgar
+  } else if (config.mode === "sublevel") {
+    // Exactamente los 10 ejercicios únicos de ese sub-nivel (ej. S1 + N1)
+    const exactItems = ITEMS_BANK.filter(
+      (it) => it.week === config.weekId && it.subLevel === config.subId && !it.isVulgar
     );
-    pool = [...shuffleArray(exactWeek), ...shuffleArray(sameLevel)];
+    pool = exactItems;
   } else if (config.mode === "cancha") {
-    pool = shuffleArray(ITEMS_BANK.filter((it) => it.modes.includes("cancha") && !it.isVulgar));
+    const canchaItems = ITEMS_BANK.filter((it) => it.modes.includes("cancha") && !it.isVulgar);
+    pool = shuffleArray(canchaItems);
   } else if (config.mode === "noche") {
-    pool = shuffleArray(ITEMS_BANK.filter((it) => it.modes.includes("noche") && !it.isVulgar));
+    const nocheItems = ITEMS_BANK.filter((it) => it.modes.includes("noche") && !it.isVulgar);
+    pool = shuffleArray(nocheItems);
   } else if (config.mode === "parolacce") {
     const allowVulgar = appState.profile.settings.showVulgar;
     pool = shuffleArray(
@@ -108,9 +122,6 @@ function buildQuestionPool(config) {
   return pool.slice(0, 10).map((it) => prepareQuestionInstance(it, false));
 }
 
-/* =====================================================================
-   2. MINIJUEGO DE CALENTAMIENTO (EMPAREJAR 4 PALABRAS NUEVAS)
-   ===================================================================== */
 function extractWarmupPairs(questions) {
   const pairsMap = new Map();
   questions.forEach((q) => {
@@ -155,8 +166,8 @@ function renderWarmupScreen() {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn option-btn";
-      btn.style.minHeight = "56px";
-      btn.style.fontSize = "0.95rem";
+      btn.style.minHeight = "54px";
+      btn.style.fontSize = "0.94rem";
       btn.textContent = `🇮🇹 ${item.it}`;
 
       if (matchedIds.has(item.id)) {
@@ -179,8 +190,8 @@ function renderWarmupScreen() {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn option-btn";
-      btn.style.minHeight = "56px";
-      btn.style.fontSize = "0.92rem";
+      btn.style.minHeight = "54px";
+      btn.style.fontSize = "0.9rem";
       btn.textContent = item.es;
 
       if (matchedIds.has(item.id)) {
@@ -212,7 +223,7 @@ function renderWarmupScreen() {
           setTimeout(() => {
             activeQuiz.switchViewFn("view-quiz", true);
             renderCurrentQuestion();
-          }, 450);
+          }, 420);
         }
       } else {
         statusEl.textContent = "❌ No coinciden, intenta otro par.";
@@ -228,9 +239,6 @@ function renderWarmupScreen() {
   drawColumns();
 }
 
-/* =====================================================================
-   3. INICIO Y MOTOR DE TEST (SIN SPOILERS EN CANCHA NI NORMAL)
-   ===================================================================== */
 export function startQuiz(config, switchViewFn, updateTopbarFn) {
   const minsLeft = syncHeartsRegen();
   updateTopbarFn();
@@ -284,6 +292,132 @@ export function startQuiz(config, switchViewFn, updateTopbarFn) {
     switchViewFn("view-quiz", true);
     renderCurrentQuestion();
   }
+}
+
+/* =====================================================================
+   LABORATORIO DE GRAMÁTICA (DRILLS INTERACTIVOS DE TRANSFORMACIÓN)
+   ===================================================================== */
+export function startGrammarDrill(moduleId, switchViewFn, updateTopbarFn) {
+  const mod = GRAMMAR_MODULES.find((m) => m.id === moduleId);
+  if (!mod || !mod.drills || mod.drills.length === 0) return;
+
+  const questions = mod.drills.map((d, i) =>
+    prepareQuestionInstance(
+      {
+        id: `${moduleId}_d${i}`,
+        level: "GRAMÁTICA",
+        week: "GRAM",
+        topic: "gramatica",
+        type: "sentence_builder",
+        skill: "produccion",
+        modes: ["grammar"],
+        sceneSvg: `<div class="cultural-alert" style="margin:0;"><strong>${mod.tag}:</strong> ${mod.summary}</div>`,
+        prompt: d.prompt,
+        speak: d.speak,
+        phonetic: d.phonetic,
+        targetTokens: d.targetTokens,
+        extraTokens: d.extraTokens,
+        options: [d.speak],
+        optionNotes: [d.note],
+        answer: 0,
+        note: d.note
+      },
+      false
+    )
+  );
+
+  activeQuiz = {
+    config: { mode: "grammar", moduleId },
+    questions,
+    warmupPairs: [],
+    initialTotal: questions.length,
+    index: 0,
+    firstTryCorrect: 0,
+    comboStreak: 0,
+    earnedSessionXp: 0,
+    mistakesMap: {},
+    sessionBadges: [],
+    answeredCurrent: false,
+    startedAt: Date.now(),
+    switchViewFn,
+    updateTopbarFn
+  };
+
+  document.body.classList.add("in-quiz");
+  switchViewFn("view-quiz", true);
+  renderCurrentQuestion();
+}
+
+/* =====================================================================
+   LECTURAS ESTILO CHAT / CRÓNICA CON MINI-QUIZ DE COMPRENSIÓN
+   ===================================================================== */
+export function startReadingSession(readingId, switchViewFn, updateTopbarFn) {
+  const reading = READINGS_BANK.find((r) => r.id === readingId);
+  if (!reading) return;
+
+  const chatHtml = `
+    <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:10px;">
+      <div style="font-size:0.78rem; font-weight:700; color:var(--blue); margin-bottom:6px;">${reading.tag} · ${reading.title}</div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${reading.messages
+          .map(
+            (m) => `
+          <div style="align-self:${m.side === "right" ? "flex-end" : "flex-start"}; max-width:88%; background:${
+              m.side === "right" ? "rgba(16,185,129,0.16)" : "var(--card)"
+            }; border:1px solid var(--border); border-radius:12px; padding:8px 10px; font-size:0.88rem;">
+            <div style="font-size:0.72rem; font-weight:700; color:var(--muted); margin-bottom:2px;">${m.sender}</div>
+            <div>${m.text}</div>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
+
+  const questions = reading.questions.map((rq, idx) =>
+    prepareQuestionInstance(
+      {
+        id: `${readingId}_q${idx}`,
+        level: "LECTURA",
+        week: "READ",
+        topic: "lectura",
+        type: "mcq",
+        skill: "comprension",
+        modes: ["reading"],
+        sceneSvg: chatHtml,
+        prompt: `Pregunta ${idx + 1}/${reading.questions.length}: ${rq.prompt}`,
+        speak: reading.messages[idx % reading.messages.length].text,
+        phonetic: "",
+        glossary: reading.glossary || {},
+        options: rq.options,
+        optionNotes: rq.optionNotes,
+        answer: rq.answer,
+        note: rq.optionNotes[rq.answer]
+      },
+      false
+    )
+  );
+
+  activeQuiz = {
+    config: { mode: "reading", readingId },
+    questions,
+    warmupPairs: [],
+    initialTotal: questions.length,
+    index: 0,
+    firstTryCorrect: 0,
+    comboStreak: 0,
+    earnedSessionXp: 0,
+    mistakesMap: {},
+    sessionBadges: [],
+    answeredCurrent: false,
+    startedAt: Date.now(),
+    switchViewFn,
+    updateTopbarFn
+  };
+
+  document.body.classList.add("in-quiz");
+  switchViewFn("view-quiz", true);
+  renderCurrentQuestion();
 }
 
 function renderSentenceBuilder(q, optionsEl) {
@@ -358,7 +492,7 @@ function renderSentenceBuilder(q, optionsEl) {
     const targetSentence = q.targetTokens.join(" ");
     const isCorrect = builtSentence === targetSentence;
     checkBtn.style.display = "none";
-    finalizeQuestionResult(q, isCorrect, targetSentence);
+    finalizeQuestionResult(q, isCorrect, targetSentence, q.note);
   });
 
   optionsEl.appendChild(answerSlot);
@@ -382,13 +516,12 @@ function renderCurrentQuestion() {
 
   const metaEl = document.getElementById("quiz-meta");
   metaEl.innerHTML = `
-    <span class="week-tag">${q.level} · ${boxLabel}</span>
-    <span class="week-tag">${q.type === "sentence_builder" ? "🧩 Ordenar/Conjugar" : q.skill === "produccion" ? "🗣️ Producción" : "👂 Comprensión"}</span>
+    <span class="week-tag">${q.week} · ${q.level} · ${boxLabel}</span>
+    <span class="week-tag">${q.type === "sentence_builder" ? "🧩 Armar/Conjugar" : q.skill === "produccion" ? "🗣️ Producción" : "👂 Comprensión"}</span>
     ${mult > 1 ? `<span class="week-tag retry-pill">⚡ Combo x${mult}</span>` : ""}
     ${q.isRetry ? `<span class="week-tag retry-pill">🔁 Repaso de error</span>` : ""}
   `;
 
-  // Escena visual animada si la pregunta la incluye
   const sceneBox = document.getElementById("quiz-scene");
   if (q.sceneSvg) {
     sceneBox.innerHTML = q.sceneSvg;
@@ -399,10 +532,40 @@ function renderCurrentQuestion() {
   }
 
   const isCancha = activeQuiz.config.mode === "cancha";
-  // En TODAS las preguntas de producción (incluyendo Modo Cancha), ocultamos el audio antes de contestar para no delatar la respuesta
   const isSpoiler = q.skill === "produccion";
 
   document.getElementById("quiz-prompt").textContent = q.prompt;
+
+  // Glosario tocable de vocablos (siempre disponible para traducir palabras sueltas al picarlas)
+  const glossBox = document.getElementById("quiz-glossary");
+  const glossTip = document.getElementById("quiz-glossary-tip");
+  if (glossBox && glossTip) {
+    glossTip.style.display = "none";
+    glossTip.textContent = "";
+
+    if (q.glossary && Object.keys(q.glossary).length > 0 && !isCancha) {
+      glossBox.style.display = "flex";
+      glossBox.innerHTML = Object.entries(q.glossary)
+        .map(
+          ([word, meaning]) =>
+            `<button type="button" class="stat-pill" style="font-size:0.82rem; padding:4px 10px;" data-word="${word}" data-meaning="${meaning}">💡 ${word}</button>`
+        )
+        .join("");
+
+      glossBox.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const w = btn.getAttribute("data-word");
+          const m = btn.getAttribute("data-meaning");
+          glossTip.textContent = `🇮🇹 "${w}" = 🇲🇽 ${m}`;
+          glossTip.style.display = "block";
+          speakItalian(w);
+        });
+      });
+    } else {
+      glossBox.style.display = "none";
+      glossBox.innerHTML = "";
+    }
+  }
 
   const phonEl = document.getElementById("quiz-phonetic");
   if (q.phonetic && !isSpoiler) {
@@ -460,10 +623,19 @@ function handleMcqAnswer(selectedIndex) {
     if (idx === selectedIndex && !isCorrect) btn.classList.add("wrong");
   });
 
-  finalizeQuestionResult(q, isCorrect, q.shuffledOptions[q.correctIndex]);
+  // Explicación exclusiva de la opción puntual que tocó el usuario
+  const chosenExplanation =
+    (q.shuffledOptionNotes && q.shuffledOptionNotes[selectedIndex]) || q.note;
+
+  finalizeQuestionResult(
+    q,
+    isCorrect,
+    q.shuffledOptions[q.correctIndex],
+    chosenExplanation
+  );
 }
 
-function finalizeQuestionResult(q, isCorrect, correctAnswerText) {
+function finalizeQuestionResult(q, isCorrect, correctAnswerText, explanationText) {
   if (activeQuiz.answeredCurrent) return;
   activeQuiz.answeredCurrent = true;
 
@@ -494,11 +666,9 @@ function finalizeQuestionResult(q, isCorrect, correctAnswerText) {
 
     if (!q.isRetry) {
       activeQuiz.firstTryCorrect += 1;
-      updateSrsItem(q.id, true);
-    }
-
-    if (q.type === "false_friend" || q.type === "real_error") {
-      advanceQuestProgress("q_false_friend", 1);
+      if (activeQuiz.config.mode !== "grammar" && activeQuiz.config.mode !== "reading") {
+        updateSrsItem(q.id, true);
+      }
     }
 
     const newBadges = evaluateBadges({ topic: q.topic, isCorrect: true });
@@ -512,11 +682,15 @@ function finalizeQuestionResult(q, isCorrect, correctAnswerText) {
     fbBox.className = "feedback-box show ok";
     fbTitle.textContent = q.isRetry
       ? `✅ ¡Corregida! (+${gainedXp} XP)`
-      : `✅ ¡Eso es! (+${gainedXp} XP${mult > 1 ? ` · Combo x${mult}` : ""} · Caja ${newBox}/5)`;
+      : `✅ ¡Eso es! (+${gainedXp} XP${mult > 1 ? ` · Combo x${mult}` : ""}${
+          activeQuiz.config.mode !== "grammar" && activeQuiz.config.mode !== "reading"
+            ? ` · Caja ${newBox}/5`
+            : ""
+        })`;
   } else {
     activeQuiz.comboStreak = 0;
 
-    if (!q.isRetry) {
+    if (!q.isRetry && activeQuiz.config.mode !== "grammar" && activeQuiz.config.mode !== "reading") {
       updateSrsItem(q.id, false);
       activeQuiz.mistakesMap[q.id] = q;
     }
@@ -534,7 +708,7 @@ function finalizeQuestionResult(q, isCorrect, correctAnswerText) {
     fbTitle.textContent = `❌ Casi — Correcta: "${correctAnswerText}"`;
   }
 
-  fbNote.textContent = q.note;
+  fbNote.textContent = explanationText;
   saveState();
   activeQuiz.updateTopbarFn();
   speakItalian(q.speak);
@@ -557,31 +731,37 @@ function finishQuiz() {
     appState.profile.hearts = Math.min(5, appState.profile.hearts + 2);
   }
 
+  if (activeQuiz.config.mode === "grammar" || activeQuiz.config.mode === "reading") {
+    advanceQuestProgress("q_grammar_or_read", 1);
+  }
+
   const bonusXp = passed ? 25 : 5;
   appState.profile.xp += bonusXp;
   const totalSessionXp = activeQuiz.earnedSessionXp + bonusXp;
 
-  let weekPassedId = null;
-  if (activeQuiz.config.mode === "week") {
-    const wId = activeQuiz.config.weekId;
-    const prev = appState.weeks[wId] || { bestScore: 0, passed: false };
-    appState.weeks[wId] = {
+  // Desbloqueo secuencial de los 50 sub-niveles (S1-N1 .. S10-N5)
+  if (activeQuiz.config.mode === "sublevel") {
+    const nodeKey = `${activeQuiz.config.weekId}_${activeQuiz.config.subId}`;
+    const prev = appState.subLevels[nodeKey] || { bestScore: 0, passed: false };
+    appState.subLevels[nodeKey] = {
       bestScore: Math.max(prev.bestScore, pct),
       passed: prev.passed || passed
     };
 
     if (passed) {
-      weekPassedId = wId;
-      const wIdx = WEEKS_PLAN.findIndex((w) => w.id === wId);
-      if (wIdx === appState.profile.unlockedWeekIndex && wIdx + 1 < WEEKS_PLAN.length) {
-        appState.profile.unlockedWeekIndex = wIdx + 1;
-        appState.profile.currentContentLevel = WEEKS_PLAN[wIdx + 1].level;
+      const nodes = getOrderedNodes();
+      const nodeIdx = nodes.findIndex((n) => n.key === nodeKey);
+      if (nodeIdx === (appState.profile.unlockedNodeIndex || 0) && nodeIdx + 1 < nodes.length) {
+        appState.profile.unlockedNodeIndex = nodeIdx + 1;
+        const nextNode = nodes[nodeIdx + 1];
+        appState.profile.currentContentLevel = nextNode.subId;
+        const nextWeekIdx = WEEKS_PLAN.findIndex((w) => w.id === nextNode.weekId);
+        if (nextWeekIdx >= 0) appState.profile.unlockedWeekIndex = nextWeekIdx;
       }
     }
   }
 
   const endBadges = evaluateBadges({
-    weekPassed: weekPassedId,
     modeCompleted: passed ? activeQuiz.config.mode : null
   });
   const allNewBadges = [...new Set([...activeQuiz.sessionBadges, ...endBadges])];
@@ -591,8 +771,8 @@ function finishQuiz() {
 
   document.getElementById("res-emoji").textContent = passed ? "🏆" : "💪";
   document.getElementById("res-title").textContent = passed
-    ? "¡Sesión superada (≥ 80%)!"
-    : "Necesitas 80% para desbloquear";
+    ? "¡Nivel superado (≥ 80%)!"
+    : "Necesitas 80% para desbloquear el siguiente";
   document.getElementById("res-subtitle").textContent = passed
     ? `Acertaste ${activeQuiz.firstTryCorrect} de ${total} al primer intento.`
     : `Acertaste ${activeQuiz.firstTryCorrect} de ${total} (${pct}%) al primer intento. Las falladas bajaron a Caja 1.`;

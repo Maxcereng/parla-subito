@@ -1,8 +1,16 @@
 /* =====================================================================
-   js/app.js — Controlador principal de vistas, Quests, Badges y Estadísticas
+   js/app.js — Controlador principal (Mapa S1-S10 x N1-N5, Gramática,
+               Lecturas Chat/Crónica, Quests explicadas y Humor/Memes IT)
    ===================================================================== */
 
-import { WEEKS_PLAN, BADGES_CATALOG } from "./data.js";
+import {
+  WEEKS_PLAN,
+  SUBLEVELS_META,
+  BADGES_CATALOG,
+  GRAMMAR_MODULES,
+  READINGS_BANK,
+  MEMES_HUMOR_BANK
+} from "./data.js";
 import {
   appState,
   saveState,
@@ -10,6 +18,8 @@ import {
   createDefaultState,
   getTodayStr,
   getDueItems,
+  getOrderedNodes,
+  getNextUnlockedNode,
   validateRealPhrase,
   deleteRealError
 } from "./state.js";
@@ -23,347 +33,468 @@ import {
 } from "./gamification.js";
 import {
   startQuiz,
+  startGrammarDrill,
+  startReadingSession,
   speakItalian,
-  bindQuizControls,
-  setOnQuizFinish
+  setOnQuizFinish,
+  bindQuizControls
 } from "./quiz.js";
 
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  const btnQuick = document.getElementById("btn-quick-theme");
-  if (btnQuick) {
-    btnQuick.textContent = theme === "sun" ? "🌙 Oscuro" : "☀️ Sol";
+function applyTheme(themePref) {
+  const root = document.documentElement;
+  if (themePref === "auto") {
+    root.removeAttribute("data-theme");
+  } else {
+    root.setAttribute("data-theme", themePref);
+  }
+  const btn = document.getElementById("btn-theme-toggle");
+  if (btn) {
+    const labels = { auto: "☀️ Sol", light: "🌙 Noche", dark: "🌓 Auto" };
+    btn.textContent = labels[themePref] || "🌓 Tema";
   }
 }
 
-function renderTopbar() {
+function updateTopbar() {
   syncHeartsRegen();
   const p = appState.profile;
-  p.playerLevel = Math.floor(p.xp / 100) + 1;
+  p.playerLevel = Math.floor((p.xp || 0) / 100) + 1;
 
-  document.getElementById("ui-level").textContent = `Nv. ${p.playerLevel} · ${p.currentContentLevel}`;
-  document.getElementById("ui-xp").textContent = `⚡ ${p.xp} XP`;
-  document.getElementById("ui-streak").textContent = `🔥 ${p.streak}d ${p.streakFreeze ? "❄️" : ""}`;
-  document.getElementById("ui-hearts").textContent = `❤️ ${p.hearts}`;
-}
+  const nextNode = getNextUnlockedNode();
+  document.getElementById("badge-level").textContent = `Nv.${p.playerLevel} · ${nextNode.weekId}-${nextNode.subId}`;
+  document.getElementById("badge-xp").textContent = `⚡ ${p.xp} XP`;
+  document.getElementById("badge-streak").textContent = `🔥 ${p.streak}d ${p.streakFreeze ? "❄️" : ""}`;
+  document.getElementById("badge-hearts").textContent = `❤️ ${p.hearts}`;
 
-function renderSrsDashboard() {
-  const due = getDueItems();
-  const srsBtn = document.getElementById("btn-start-srs");
-  const dueCountEl = document.getElementById("ui-due-count");
+  const dueCount = getDueItems().length;
+  const dueBadge = document.getElementById("srs-due-badge");
+  if (dueBadge) dueBadge.textContent = dueCount;
 
-  if (due.length > 0) {
-    srsBtn.style.display = "flex";
-    dueCountEl.textContent = due.length;
-  } else {
-    srsBtn.style.display = "none";
+  const startBtn = document.getElementById("btn-start-quick");
+  if (startBtn) {
+    startBtn.textContent = `▶ Continuar ${nextNode.weekId} · ${nextNode.subId} (10 ejercicios)`;
   }
-
-  const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  Object.values(appState.srs).forEach((entry) => {
-    if (counts[entry.box] !== undefined) counts[entry.box] += 1;
-  });
-
-  const boxesEl = document.getElementById("ui-leitner-boxes");
-  const labels = ["Caja 1", "Caja 2", "Caja 3", "Caja 4", "Dominadas"];
-  boxesEl.innerHTML = [1, 2, 3, 4, 5]
-    .map(
-      (b, idx) => `
-      <div class="box-pill">
-        <strong>${counts[b]}</strong>
-        <span>${labels[idx]}</span>
-      </div>`
-    )
-    .join("");
 }
 
-function renderDailyQuests() {
-  const quests = ensureDailyQuests();
-  const container = document.getElementById("ui-quests-list");
+function switchView(viewId, hideNav = false) {
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  const target = document.getElementById(viewId);
+  if (target) target.classList.add("active");
+
+  if (hideNav) {
+    document.body.classList.add("in-quiz");
+  } else {
+    document.body.classList.remove("in-quiz");
+    document.querySelectorAll(".nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === viewId);
+    });
+  }
+  window.scrollTo(0, 0);
+}
+
+/* =====================================================================
+   RENDERIZADO DE QUESTS DIARIAS (CON SIGNIFICADO, EJEMPLO Y AUDIO)
+   ===================================================================== */
+function renderQuests() {
+  const list = ensureDailyQuests();
+  const container = document.getElementById("quests-list");
   if (!container) return;
 
-  container.innerHTML = quests
-    .map((q) => {
-      const done = q.claimed || q.progress >= q.target;
-      return `
-        <div class="quest-row">
-          <div>
-            <div style="font-weight:700; font-size:0.93rem;">${done ? "✅" : "🎯"} ${q.text}</div>
-            <div class="muted" style="font-size:0.82rem;">Progreso: ${q.progress}/${q.target} · +${q.xp} XP</div>
-          </div>
+  container.innerHTML = list
+    .map(
+      (q) => `
+    <div style="padding:10px 0; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div style="font-size:0.94rem; font-weight:700;">${q.claimed ? "✅" : "🎯"} ${q.text}</div>
+        <span class="week-tag" style="white-space:nowrap;">+${q.xp} XP</span>
+      </div>
+      ${q.meaning ? `<div class="muted" style="font-size:0.84rem; line-height:1.35;">💡 ${q.meaning}</div>` : ""}
+      ${q.example ? `<div style="font-size:0.82rem; color:var(--text); background:var(--bg); padding:6px 8px; border-radius:8px; border:1px solid var(--border);">📌 <em>${q.example}</em></div>` : ""}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;">
+        <span class="muted" style="font-size:0.8rem;">Progreso: ${q.progress}/${q.target}</span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          ${q.speak ? `<button type="button" class="stat-pill" data-quest-speak="${q.speak}" style="font-size:0.8rem; padding:4px 10px;">🔊 Oír</button>` : ""}
           ${
-            q.manual && !done
-              ? `<button type="button" class="btn week-btn btn-primary" data-claim-quest="${q.id}">¡Hecho!</button>`
-              : `<span class="week-tag">${done ? "Lista" : `${q.progress}/${q.target}`}</span>`
+            q.manual && !q.claimed
+              ? `<button type="button" class="stat-pill" data-claim-quest="${q.id}" style="border-color:var(--green); color:var(--green); font-size:0.8rem; padding:4px 10px;">¡Hecho! ✔</button>`
+              : ""
           }
-        </div>`;
-    })
+        </div>
+      </div>
+    </div>`
+    )
     .join("");
 
-  container.querySelectorAll("button[data-claim-quest]").forEach((btn) => {
+  container.querySelectorAll("[data-quest-speak]").forEach((btn) => {
+    btn.addEventListener("click", () => speakItalian(btn.getAttribute("data-quest-speak")));
+  });
+
+  container.querySelectorAll("[data-claim-quest]").forEach((btn) => {
     btn.addEventListener("click", () => {
       advanceQuestProgress(btn.getAttribute("data-claim-quest"), 1);
       saveState();
-      refreshAllViews();
+      refreshAll();
     });
   });
 }
 
+/* =====================================================================
+   RENDERIZADO DEL MAPA DE 10 SEMANAS x 5 SUB-NIVELES (N1..N5)
+   ===================================================================== */
 function renderWeeksMap() {
-  const container = document.getElementById("ui-weeks-list");
-  container.innerHTML = "";
-
-  WEEKS_PLAN.forEach((w, idx) => {
-    const isUnlocked = idx <= appState.profile.unlockedWeekIndex;
-    const isCurrent = idx === appState.profile.unlockedWeekIndex;
-    const weekData = appState.weeks[w.id] || { bestScore: 0, passed: false };
-
-    const div = document.createElement("div");
-    div.className = `week-item ${isUnlocked ? "" : "locked"} ${isCurrent ? "current" : ""}`;
-
-    div.innerHTML = `
-      <div>
-        <span class="week-tag">${w.id} · ${w.level} ${weekData.passed ? "✅" : ""}</span>
-        <h3 style="font-size:1rem; margin-bottom:2px;">${w.title}</h3>
-        <div class="muted" style="font-size:0.84rem;">${w.desc}</div>
-        ${weekData.bestScore > 0 ? `<div style="font-size:0.8rem; font-weight:700; margin-top:4px;">Mejor puntaje: ${weekData.bestScore}%</div>` : ""}
-      </div>
-      <button type="button" class="btn ${isCurrent ? "btn-primary" : ""} week-btn" ${isUnlocked ? "" : "disabled"} data-week="${w.id}">
-        ${isUnlocked ? (weekData.passed ? "Repasar" : "Jugar") : "🔒"}
-      </button>
-    `;
-    container.appendChild(div);
-  });
-
-  container.querySelectorAll("button[data-week]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      startQuiz({ mode: "week", weekId: btn.getAttribute("data-week") }, switchView, renderTopbar);
-    });
-  });
-}
-
-function renderRealErrors() {
-  const list = document.getElementById("ui-errors-list");
-  const count = document.getElementById("ui-error-count");
-  const practiceBtn = document.getElementById("btn-practice-errors");
-
-  count.textContent = appState.realErrors.length;
-  practiceBtn.style.display = appState.realErrors.length > 0 ? "inline-flex" : "none";
+  const list = document.getElementById("weeks-list");
+  if (!list) return;
   list.innerHTML = "";
 
-  if (appState.realErrors.length === 0) {
-    list.innerHTML = `<p class="muted">Aún no apuntas frases reales. Úsalo cuando salgas o juegues fútbol.</p>`;
-    return;
-  }
+  const orderedNodes = getOrderedNodes();
+  const maxUnlockedIdx = appState.profile.unlockedNodeIndex || 0;
 
-  appState.realErrors
-    .slice()
-    .reverse()
-    .forEach((item) => {
-      const card = document.createElement("div");
-      card.className = "card";
-      card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="font-size:1.05rem;">🇮🇹 ${item.heardIt}</strong>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <button type="button" class="stat-pill" data-say="${item.heardIt.replace(/"/g, "&quot;")}" aria-label="Escuchar frase">🔊</button>
-            <span class="week-tag">Caja ${item.box}/5</span>
-            <button type="button" class="stat-pill" data-del="${item.id}" aria-label="Eliminar frase">🗑️</button>
-          </div>
-        </div>
-        <div class="muted" style="margin-top:4px;">🇲🇽 ${item.meaningEs} · <em>${item.context || "calle"}</em></div>
+  WEEKS_PLAN.forEach((w) => {
+    const passedCount = SUBLEVELS_META.filter(
+      (sub) => appState.subLevels[`${w.id}_${sub.id}`]?.passed
+    ).length;
+
+    const firstNodeIdx = orderedNodes.findIndex((n) => n.weekId === w.id && n.subId === "N1");
+    const isWeekUnlocked = firstNodeIdx <= maxUnlockedIdx;
+
+    const card = document.createElement("div");
+    card.className = "week-card";
+    card.style.flexDirection = "column";
+    card.style.alignItems = "stretch";
+    card.style.gap = "10px";
+    if (!isWeekUnlocked) card.style.opacity = "0.58";
+
+    const subButtonsHtml = SUBLEVELS_META.map((sub) => {
+      const nodeKey = `${w.id}_${sub.id}`;
+      const nodeIdx = orderedNodes.findIndex((n) => n.key === nodeKey);
+      const unlocked = nodeIdx <= maxUnlockedIdx;
+      const info = appState.subLevels[nodeKey] || { bestScore: 0, passed: false };
+      const isCurrent = nodeIdx === maxUnlockedIdx;
+
+      let statusIcon = "🔒";
+      if (info.passed) statusIcon = "✅";
+      else if (isCurrent) statusIcon = "▶️";
+      else if (unlocked) statusIcon = "🟢";
+
+      return `
+        <button
+          type="button"
+          class="btn option-btn"
+          data-week="${w.id}"
+          data-sub="${sub.id}"
+          ${unlocked ? "" : "disabled"}
+          style="min-height:48px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; font-size:0.86rem; ${
+            isCurrent ? "border-color:var(--green); border-width:2px;" : ""
+          }"
+        >
+          <span><strong>${sub.id}</strong> · ${sub.label.replace(/^N\d\s·\s/, "")}</span>
+          <span style="white-space:nowrap; font-size:0.8rem;">${info.bestScore > 0 ? `${info.bestScore}% ` : ""}${statusIcon}</span>
+        </button>
       `;
-      list.appendChild(card);
-    });
+    }).join("");
 
-  list.querySelectorAll("button[data-say]").forEach((btn) => {
-    btn.addEventListener("click", () => speakItalian(btn.getAttribute("data-say")));
-  });
-
-  list.querySelectorAll("button[data-del]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      deleteRealError(btn.getAttribute("data-del"));
-      refreshAllViews();
-    });
-  });
-}
-
-function renderStatsAndBadges() {
-  const stats = getStatsSummary();
-  const statsEl = document.getElementById("ui-stats-grid");
-  if (statsEl) {
-    statsEl.innerHTML = `
-      <div class="card" style="margin:0; padding:12px;">
-        <div class="muted" style="font-size:0.8rem;">Minutos hoy / total</div>
-        <strong style="font-size:1.2rem;">${stats.minutesToday}m / ${stats.totalMinutes}m</strong>
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <span class="week-tag">${w.id} · ${passedCount}/5 completados</span>
+          <h3 style="margin:6px 0 2px;">${w.title}</h3>
+          <p class="muted" style="margin:0; font-size:0.86rem;">${w.desc}</p>
+        </div>
       </div>
-      <div class="card" style="margin:0; padding:12px;">
-        <div class="muted" style="font-size:0.8rem;">Precisión global</div>
-        <strong style="font-size:1.2rem;">${stats.accuracy}%</strong>
-      </div>
-      <div class="card" style="margin:0; padding:12px;">
-        <div class="muted" style="font-size:0.8rem;">Frases dominadas</div>
-        <strong style="font-size:1.2rem; color:var(--green);">${stats.masteredCount}</strong>
-      </div>
-      <div class="card" style="margin:0; padding:12px;">
-        <div class="muted" style="font-size:0.8rem;">Racha / Escudo</div>
-        <strong style="font-size:1.2rem;">${appState.profile.streak}d ${appState.profile.streakFreeze ? "❄️" : "—"}</strong>
+      <div style="display:flex; flex-direction:column; gap:6px; margin-top:2px;">
+        ${subButtonsHtml}
       </div>
     `;
+
+    card.querySelectorAll("button[data-week]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const weekId = btn.getAttribute("data-week");
+        const subId = btn.getAttribute("data-sub");
+        startQuiz({ mode: "sublevel", weekId, subId }, switchView, updateTopbar);
+      });
+    });
+
+    list.appendChild(card);
+  });
+}
+
+/* =====================================================================
+   RENDERIZADO DE LA PESTAÑA GRAMÁTICA (MECÁNICA DEL IDIOMA + DRILLS)
+   ===================================================================== */
+function renderGrammarView() {
+  const container = document.getElementById("grammar-modules-list");
+  if (!container) return;
+
+  container.innerHTML = GRAMMAR_MODULES.map(
+    (mod) => `
+    <div class="card" style="margin-bottom:12px;">
+      <span class="week-tag">${mod.tag}</span>
+      <h3 style="margin:8px 0 4px;">${mod.title}</h3>
+      <p class="muted" style="margin:0 0 10px; font-size:0.88rem;">${mod.summary}</p>
+      <ul style="margin:0 0 12px; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:0.88rem; line-height:1.4;">
+        ${mod.rules.map((r) => `<li>${r}</li>`).join("")}
+      </ul>
+      <button type="button" class="btn btn-primary" data-grammar-drill="${mod.id}">
+        🧩 Practicar esta regla (${mod.drills.length} ejercicios)
+      </button>
+    </div>
+  `
+  ).join("");
+
+  container.querySelectorAll("[data-grammar-drill]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      startGrammarDrill(btn.getAttribute("data-grammar-drill"), switchView, updateTopbar);
+    });
+  });
+}
+
+/* =====================================================================
+   RENDERIZADO DE LECTURAS ESTILO CHAT / CRÓNICA (DENTRO DE MODOS)
+   ===================================================================== */
+function renderReadingsList() {
+  const container = document.getElementById("readings-list");
+  if (!container) return;
+
+  container.innerHTML = READINGS_BANK.map(
+    (r) => `
+    <div class="week-card" style="flex-direction:column; align-items:stretch; gap:8px;">
+      <div>
+        <span class="week-tag">${r.tag}</span>
+        <h3 style="margin:6px 0 2px;">${r.title}</h3>
+        <p class="muted" style="margin:0; font-size:0.85rem;">Conversación cotidiana con palabras tocables y mini-quiz de ${r.questions.length} preguntas.</p>
+      </div>
+      <button type="button" class="btn btn-secondary" data-reading-id="${r.id}">
+        📖 Leer y hacer mini-quiz
+      </button>
+    </div>
+  `
+  ).join("");
+
+  container.querySelectorAll("[data-reading-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      startReadingSession(btn.getAttribute("data-reading-id"), switchView, updateTopbar);
+    });
+  });
+}
+
+/* =====================================================================
+   RENDERIZADO DE "OÍ ALGO" + HUMOR Y MEMES ITALIANOS
+   ===================================================================== */
+function renderRealErrorsList() {
+  const listEl = document.getElementById("real-errors-list");
+  if (!listEl) return;
+
+  if (appState.realErrors.length === 0) {
+    listEl.innerHTML = `<p class="muted" style="font-size:0.9rem;">Aún no has guardado frases reales. ¡Apunta la próxima palabra nueva que escuches!</p>`;
+  } else {
+    listEl.innerHTML = appState.realErrors
+      .slice()
+      .reverse()
+      .map(
+        (err) => `
+        <div class="week-card" style="padding:10px 12px;">
+          <div style="flex:1; padding-right:8px;">
+            <span class="week-tag">${err.context} · Caja ${err.box || 1}/5</span>
+            <div style="font-weight:700; margin-top:4px;">"${err.heardIt}"</div>
+            <div class="muted" style="font-size:0.86rem;">→ ${err.meaningEs}</div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button class="stat-pill" type="button" data-say="${err.heardIt}" aria-label="Escuchar">🔊</button>
+            <button class="stat-pill" type="button" data-del-err="${err.id}" aria-label="Borrar frase" style="border-color:var(--red); color:var(--red);">🗑️</button>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    listEl.querySelectorAll("button[data-say]").forEach((btn) => {
+      btn.addEventListener("click", () => speakItalian(btn.getAttribute("data-say")));
+    });
+
+    listEl.querySelectorAll("button[data-del-err]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-del-err");
+        deleteRealError(id);
+        refreshAll();
+      });
+    });
   }
 
-  const weakEl = document.getElementById("ui-weak-words");
-  if (weakEl) {
-    if (stats.weakList.length === 0) {
-      weakEl.innerHTML = `<p class="muted" style="margin:6px 0 0 0;">Sin frases débiles registradas todavía.</p>`;
-    } else {
-      weakEl.innerHTML = stats.weakList
-        .map(
-          (w) =>
-            `<div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border); font-size:0.9rem;">
-              <span>🇮🇹 <strong>${w.label}</strong></span>
-              <span class="muted">${w.misses} fallos</span>
-            </div>`
-        )
-        .join("");
-    }
-  }
+  // Renderizar tarjetas de Humor y Memes Italianos
+  const memesEl = document.getElementById("memes-humor-list");
+  if (memesEl) {
+    memesEl.innerHTML = MEMES_HUMOR_BANK.map(
+      (m) => `
+      <div class="week-card" style="flex-direction:column; align-items:stretch; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span class="week-tag">${m.badge}</span>
+          <button type="button" class="stat-pill" data-meme-speak="${m.speak}" style="font-size:0.8rem; padding:4px 10px;">🔊 Oír remate</button>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px; font-size:0.86rem;">
+          <div class="muted" style="margin-bottom:4px;">${m.memeTop}</div>
+          <div style="font-weight:800; color:var(--blue); font-size:0.95rem;">${m.memeBottom}</div>
+          <div style="margin-top:6px; font-style:italic;">🇮🇹 "${m.punchlineIt}"</div>
+        </div>
+        <div class="muted" style="font-size:0.84rem; line-height:1.38;">💡 ${m.explanation}</div>
+      </div>
+    `
+    ).join("");
 
-  const badgesEl = document.getElementById("ui-badges-grid");
-  if (badgesEl) {
-    badgesEl.innerHTML = BADGES_CATALOG.map((b) => {
-      const earned = appState.badges.includes(b.id);
-      return `
-        <div class="badge-card ${earned ? "earned" : "locked"}">
-          <div style="font-size:1.6rem; margin-bottom:4px;">${b.icon}</div>
-          <strong>${b.title}</strong>
-          <div class="muted" style="font-size:0.78rem; margin-top:2px;">${b.desc}</div>
-        </div>`;
-    }).join("");
+    memesEl.querySelectorAll("[data-meme-speak]").forEach((btn) => {
+      btn.addEventListener("click", () => speakItalian(btn.getAttribute("data-meme-speak")));
+    });
   }
 }
 
-export function refreshAllViews() {
-  renderTopbar();
-  renderSrsDashboard();
-  renderDailyQuests();
+function renderProfileAndStats() {
+  const stats = getStatsSummary();
+  document.getElementById("stat-min-today").textContent = `${stats.minutesToday} min`;
+  document.getElementById("stat-accuracy").textContent = `${stats.accuracy}%`;
+  document.getElementById("stat-mastered").textContent = `${stats.masteredCount}`;
+  document.getElementById("stat-total-min").textContent = `${stats.totalMinutes} min`;
+
+  const weakEl = document.getElementById("weak-topics-list");
+  if (stats.weakList.length === 0) {
+    weakEl.innerHTML = `<p class="muted" style="font-size:0.88rem;">Sin puntos débiles críticos registrados aún.</p>`;
+  } else {
+    weakEl.innerHTML = stats.weakList
+      .map((w) => `<span class="stat-pill" style="margin:3px;">⚠️ ${w.label} (${w.misses} fallos)</span>`)
+      .join("");
+  }
+
+  const badgesGrid = document.getElementById("badges-grid");
+  const unlockedSet = new Set(appState.badges || []);
+  badgesGrid.innerHTML = BADGES_CATALOG.map((b) => {
+    const isUnlocked = unlockedSet.has(b.id);
+    return `
+      <div class="week-card" style="opacity:${isUnlocked ? "1" : "0.45"}; padding:10px;">
+        <div>
+          <div style="font-size:1.35rem;">${b.icon} <strong>${b.title}</strong></div>
+          <div class="muted" style="font-size:0.82rem; margin-top:2px;">${b.desc}</div>
+        </div>
+        <span>${isUnlocked ? "✅" : "🔒"}</span>
+      </div>`;
+  }).join("");
+
+  const rateInput = document.getElementById("input-tts-rate");
+  const rateLabel = document.getElementById("tts-rate-label");
+  if (rateInput && rateLabel) {
+    rateInput.value = appState.profile.settings.ttsRate || 0.9;
+    rateLabel.textContent = `${rateInput.value}x`;
+  }
+  const vulgarCheck = document.getElementById("toggle-vulgar");
+  if (vulgarCheck) vulgarCheck.checked = !!appState.profile.settings.showVulgar;
+}
+
+function refreshAll() {
+  updateTopbar();
+  renderQuests();
   renderWeeksMap();
-  renderRealErrors();
-  renderStatsAndBadges();
-}
-
-export function switchView(targetId, keepQuizBody = false) {
-  if (!keepQuizBody) {
-    document.body.classList.remove("in-quiz");
-  }
-  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-
-  document.getElementById(targetId).classList.add("active");
-  const activeBtn = document.querySelector(`.nav-btn[data-target="${targetId}"]`);
-  if (activeBtn) activeBtn.classList.add("active");
+  renderGrammarView();
+  renderReadingsList();
+  renderRealErrorsList();
+  renderProfileAndStats();
 }
 
 function bindEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchView(btn.getAttribute("data-target")));
+    btn.addEventListener("click", () => {
+      refreshAll();
+      switchView(btn.dataset.view);
+    });
   });
 
-  document.getElementById("btn-quick-theme").addEventListener("click", () => {
-    const next = appState.profile.settings.theme === "sun" ? "dark" : "sun";
+  document.getElementById("btn-theme-toggle").addEventListener("click", () => {
+    const order = ["auto", "light", "dark"];
+    const curr = appState.profile.settings.theme || "auto";
+    const next = order[(order.indexOf(curr) + 1) % order.length];
     appState.profile.settings.theme = next;
-    document.getElementById("sel-theme").value = next;
     saveState();
     applyTheme(next);
   });
 
-  const selTheme = document.getElementById("sel-theme");
-  selTheme.value = appState.profile.settings.theme;
-  selTheme.addEventListener("change", (e) => {
-    appState.profile.settings.theme = e.target.value;
-    saveState();
-    applyTheme(e.target.value);
+  document.getElementById("btn-start-quick").addEventListener("click", () => {
+    const nextNode = getNextUnlockedNode();
+    startQuiz(
+      { mode: "sublevel", weekId: nextNode.weekId, subId: nextNode.subId },
+      switchView,
+      updateTopbar
+    );
   });
 
-  const selRate = document.getElementById("sel-tts-rate");
-  if (selRate) {
-    selRate.value = String(appState.profile.settings.ttsRate || 0.9);
-    selRate.addEventListener("change", (e) => {
-      appState.profile.settings.ttsRate = parseFloat(e.target.value);
-      saveState();
-      speakItalian("Ciao, andiamo a giocare!");
-    });
-  }
-
-  const chkVulgar = document.getElementById("chk-vulgar");
-  chkVulgar.checked = appState.profile.settings.showVulgar;
-  chkVulgar.addEventListener("change", (e) => {
-    appState.profile.settings.showVulgar = e.target.checked;
-    saveState();
-    renderSrsDashboard();
-  });
-
-  document.getElementById("btn-start-mission").addEventListener("click", () => {
-    const currentWeek = WEEKS_PLAN[appState.profile.unlockedWeekIndex];
-    startQuiz({ mode: "week", weekId: currentWeek.id }, switchView, renderTopbar);
-  });
-
-  document.getElementById("btn-start-srs").addEventListener("click", () =>
-    startQuiz({ mode: "srs" }, switchView, renderTopbar)
-  );
-  document.getElementById("btn-practice-errors").addEventListener("click", () =>
-    startQuiz({ mode: "real_errors" }, switchView, renderTopbar)
+  document.getElementById("btn-mode-srs").addEventListener("click", () =>
+    startQuiz({ mode: "srs" }, switchView, updateTopbar)
   );
   document.getElementById("btn-mode-cancha").addEventListener("click", () =>
-    startQuiz({ mode: "cancha" }, switchView, renderTopbar)
+    startQuiz({ mode: "cancha" }, switchView, updateTopbar)
   );
   document.getElementById("btn-mode-noche").addEventListener("click", () =>
-    startQuiz({ mode: "noche" }, switchView, renderTopbar)
+    startQuiz({ mode: "noche" }, switchView, updateTopbar)
   );
   document.getElementById("btn-mode-parolacce").addEventListener("click", () =>
-    startQuiz({ mode: "parolacce" }, switchView, renderTopbar)
+    startQuiz({ mode: "parolacce" }, switchView, updateTopbar)
   );
 
-  document.getElementById("btn-res-home").addEventListener("click", () => {
-    document.body.classList.remove("in-quiz");
-    refreshAllViews();
-    switchView("view-home");
-  });
+  document.getElementById("btn-save-real-error").addEventListener("click", () => {
+    const itInput = document.getElementById("input-real-it");
+    const esInput = document.getElementById("input-real-es");
+    const ctxInput = document.getElementById("input-real-ctx");
 
-  document.getElementById("form-real-error").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const heard = document.getElementById("inp-heard").value.trim();
-    const meaning = document.getElementById("inp-meaning").value.trim();
-    const context = document.getElementById("sel-error-context").value;
-
-    const check = validateRealPhrase(heard, meaning);
+    const check = validateRealPhrase(itInput.value, esInput.value);
     if (!check.ok) {
-      alert(check.reason);
+      alert(`⚠️ ${check.reason}`);
       return;
     }
 
+    const cleanIt = itInput.value.trim();
+    const cleanEs = esInput.value.trim();
     const newId = "err_" + Date.now();
+
     appState.realErrors.push({
       id: newId,
-      heardIt: heard,
-      meaningEs: meaning,
-      context,
+      heardIt: cleanIt,
+      meaningEs: cleanEs,
+      context: ctxInput.value,
       createdAt: getTodayStr(),
       box: 1,
       nextReview: Date.now()
     });
-
     appState.srs[newId] = { box: 1, nextReview: Date.now(), hits: 0, misses: 0 };
+
     evaluateBadges();
     saveState();
 
-    document.getElementById("inp-heard").value = "";
-    document.getElementById("inp-meaning").value = "";
-    refreshAllViews();
+    itInput.value = "";
+    esInput.value = "";
+    refreshAll();
+    speakItalian(cleanIt);
   });
 
-  document.getElementById("btn-export").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
+  document.getElementById("btn-practice-real-errors").addEventListener("click", () => {
+    if (appState.realErrors.length === 0) {
+      alert("Primero guarda al menos 1 frase real arriba.");
+      return;
+    }
+    startQuiz({ mode: "real_errors" }, switchView, updateTopbar);
+  });
+
+  document.getElementById("input-tts-rate").addEventListener("input", (e) => {
+    const val = parseFloat(e.target.value);
+    appState.profile.settings.ttsRate = val;
+    document.getElementById("tts-rate-label").textContent = `${val}x`;
+    saveState();
+  });
+
+  document.getElementById("btn-test-tts").addEventListener("click", () => {
+    speakItalian("Ciao raga! Ci sta, stasera andiamo in discoteca a ballare!");
+  });
+
+  document.getElementById("toggle-vulgar").addEventListener("change", (e) => {
+    appState.profile.settings.showVulgar = e.target.checked;
+    saveState();
+  });
+
+  document.getElementById("btn-export-json").addEventListener("click", () => {
+    const dataStr = JSON.stringify(appState, null, 2);
+    const blob = new Blob([dataStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -372,58 +503,73 @@ function bindEvents() {
     URL.revokeObjectURL(url);
   });
 
-  document.getElementById("btn-import").addEventListener("click", () => {
-    document.getElementById("file-import").click();
+  document.getElementById("btn-import-json").addEventListener("click", () => {
+    document.getElementById("input-import-file").click();
   });
 
-  document.getElementById("file-import").addEventListener("change", (e) => {
+  document.getElementById("input-import-file").addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
         const imported = JSON.parse(ev.target.result);
-        if (imported && imported.profile) {
-          replaceAppState(Object.assign(createDefaultState(), imported));
-          applyTheme(appState.profile.settings.theme);
-          refreshAllViews();
-          alert("Progreso importado correctamente.");
-        }
+        if (!imported.profile || !imported.srs) throw new Error("Formato inválido");
+        replaceAppState(imported);
+        applyTheme(appState.profile.settings.theme || "auto");
+        refreshAll();
+        alert("✅ Progreso restaurado con éxito.");
       } catch (err) {
-        alert("El archivo JSON no es válido.");
+        alert("❌ El archivo JSON no es válido.");
       }
     };
     reader.readAsText(file);
   });
 
-  bindQuizControls(switchView, refreshAllViews);
-  setOnQuizFinish(refreshAllViews);
+  document.getElementById("btn-reset-all").addEventListener("click", () => {
+    if (confirm("¿Seguro que quieres borrar todo tu progreso y reiniciar desde S1-N1?")) {
+      replaceAppState(createDefaultState());
+      applyTheme("auto");
+      refreshAll();
+      switchView("view-home");
+    }
+  });
+
+  document.getElementById("btn-res-home").addEventListener("click", () => {
+    refreshAll();
+    switchView("view-home");
+  });
+
+  bindQuizControls(switchView, refreshAll);
+  setOnQuizFinish(refreshAll);
 }
 
-function registerSW() {
-  const statusEl = document.getElementById("ui-sw-status");
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker
-      .register("./sw.js")
-      .then(() => {
-        statusEl.textContent = "✅ Listo para usar sin internet (Offline activo)";
-      })
-      .catch(() => {
-        statusEl.textContent = "⚠️ Abre por HTTPS para activar modo offline";
-      });
+function registerServiceWorker() {
+  const statusEl = document.getElementById("offline-status");
+  if (!("serviceWorker" in navigator)) {
+    if (statusEl) statusEl.textContent = "ℹ️ Modo navegador estándar";
+    return;
   }
+
+  navigator.serviceWorker
+    .register("./sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      if (statusEl) statusEl.textContent = "✅ Listo para usar sin internet (Offline activo)";
+    })
+    .catch(() => {
+      if (statusEl) statusEl.textContent = "⚠️ Abre con internet 1 vez para activar modo offline";
+    });
 }
 
-function initApp() {
+document.addEventListener("DOMContentLoaded", () => {
   checkStreakStatusOnOpen();
-  ensureDailyQuests();
-  applyTheme(appState.profile.settings.theme);
-  bindEvents();
-  refreshAllViews();
-  registerSW();
+  applyTheme(appState.profile.settings.theme || "auto");
   if ("speechSynthesis" in window) {
     window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
   }
-}
-
-initApp();
+  bindEvents();
+  refreshAll();
+  registerServiceWorker();
+});
