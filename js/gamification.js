@@ -106,7 +106,11 @@ const REAL_WORLD_QUESTS_POOL = [
 
 export function ensureDailyQuests() {
   const today = getTodayStr();
-  if (appState.dailyQuests && appState.dailyQuests.date === today) {
+  if (
+    appState.dailyQuests &&
+    appState.dailyQuests.date === today &&
+    Array.isArray(appState.dailyQuests.list)
+  ) {
     return appState.dailyQuests.list;
   }
 

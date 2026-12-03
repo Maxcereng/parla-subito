@@ -95,7 +95,8 @@ function switchView(viewId, hideNav = false) {
    RENDERIZADO DE QUESTS DIARIAS (CON SIGNIFICADO, EJEMPLO Y AUDIO)
    ===================================================================== */
 function renderQuests() {
-  const list = ensureDailyQuests();
+  const returned = ensureDailyQuests();
+  const list = Array.isArray(returned) ? returned : (appState.dailyQuests?.items || appState.dailyQuests || []);
   const container = document.getElementById("quests-list");
   if (!container) return;
 
