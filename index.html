@@ -235,7 +235,16 @@
     <button class="nav-btn" data-view="view-studio"><span class="nav-icon">🧠</span>Studio</button>
     <button class="nav-btn" data-view="view-profile"><span class="nav-icon">👤</span>Profilo</button>
   </nav>
-
+<script>
+    window.addEventListener("error", function (e) {
+      const box = document.getElementById("offline-status");
+      if (box) {
+        box.style.color = "#f87171";
+        box.textContent = "🚨 Error JS: " + (e.message || e.filename || "Fallo al cargar módulo");
+      }
+    });
+  </script>
+  <script type="module" src="./js/app.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
