@@ -114,6 +114,7 @@ export function replaceAppState(newState) {
 }
 
 export function saveState() {
+  appState.updatedAt = Date.now();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
 }
 

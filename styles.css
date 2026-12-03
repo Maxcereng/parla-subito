@@ -521,11 +521,19 @@ input[type="text"], select {
   background: var(--surface-2);
   margin-top: 6px;
 }
-/* Parche visual v11: botón Ascolta limpio + barra inferior 4 columnas */
+/* Parche visual v12: ocultar barra en quiz + botón Ascolta limpio */
 .bottom-nav {
-  display: grid !important;
-  grid-template-columns: repeat(4, 1fr) !important;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   align-items: center;
+}
+
+body.in-quiz .bottom-nav {
+  display: none !important;
+}
+
+body.in-quiz .container {
+  padding-bottom: calc(env(safe-area-inset-bottom, 16px) + 32px) !important;
 }
 
 .speak-btn {

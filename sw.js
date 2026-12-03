@@ -1,15 +1,15 @@
-const CACHE_NAME = 'parla-subito-cache-v11';
-
+const CACHE_NAME = 'parla-subito-cache-v13';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
+  './js/app.js',
   './js/data.js',
   './js/state.js',
   './js/gamification.js',
   './js/quiz.js',
-  './js/app.js',
+  './js/weeks/s1.js',
   './icons/icon-180.png',
   './icons/icon-512.png'
 ];
