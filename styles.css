@@ -521,3 +521,33 @@ input[type="text"], select {
   background: var(--surface-2);
   margin-top: 6px;
 }
+/* Parche visual v11: botón Ascolta limpio + barra inferior 4 columnas */
+.bottom-nav {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  align-items: center;
+}
+
+.speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px !important;
+  min-height: 38px !important;
+  height: auto !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  background: rgba(56, 189, 248, 0.14) !important;
+  color: #38bdf8 !important;
+  font-size: 0.86rem !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.speak-btn:active {
+  transform: scale(0.96);
+  background: rgba(56, 189, 248, 0.26) !important;
+}

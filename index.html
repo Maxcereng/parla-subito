@@ -23,145 +23,144 @@
   </header>
 
   <main class="container">
-    <!-- VISTA 1: HOME / MAPA S1-S10 x N1-N5 -->
+    <!-- VISTA 1: GIOCO (MAPA S1-S10 x N1-N5 + QUESTS) -->
     <section id="view-home" class="view active">
       <div class="card hero-card">
         <div class="row-between">
           <div>
-            <h1>Ciao! Listo para 3 min</h1>
-            <p class="muted" style="margin:4px 0 0;">500 ejercicios · S1–S10 × N1–N5</p>
+            <h1>Ciao! Pronto per 3 min?</h1>
+            <p class="muted" style="margin:4px 0 0;">500 esercizi · S1–S10 × N1–N5</p>
           </div>
           <button class="stat-pill" id="btn-theme-toggle" type="button" aria-label="Cambiar tema">🌓 Tema</button>
         </div>
-        <button class="btn btn-primary" id="btn-start-quick" style="margin-top:12px;">▶ Continuar S1 · N1 (10 ejercicios)</button>
+        <button class="btn btn-primary" id="btn-start-quick" style="margin-top:12px;">▶ Continua S1 · N1 (10 esercizi)</button>
         <div class="offline-pill" id="offline-status">⏳ Verificando modo offline...</div>
       </div>
 
       <div class="card">
-        <h2 style="margin-top:0;">🎯 Quests de hoy (con guía real)</h2>
+        <h2 style="margin-top:0;">🎯 Sfide di oggi (Quests)</h2>
         <div id="quests-list"></div>
       </div>
 
-      <h2>Mapa de 10 semanas (5 niveles c/u)</h2>
+      <h2>Mappa di 10 settimane</h2>
       <div class="weeks-grid" id="weeks-list"></div>
     </section>
 
-    <!-- VISTA 2: MODOS + LECTURAS ESTILO CHAT / CRÓNICA -->
+    <!-- VISTA 2: MODI (SRS, CANCHA, NOCHE, LECTURAS Y PAROLACCE) -->
     <section id="view-modes" class="view">
-      <h1>Modos de Situación</h1>
-      <p class="muted">Entrena vocabulario según dónde estás ahorita.</p>
+      <h1>Modi di Situazione</h1>
+      <p class="muted">Allenati in base a dove ti trovi adesso.</p>
 
       <div class="card">
-        <span class="week-tag">Repaso inteligente</span>
-        <h2 style="margin:6px 0;">🔁 Repaso SRS (<span id="srs-due-badge">0</span> vencidas)</h2>
-        <p class="muted">Repasa tarjetas pendientes y recupera +2 ❤️ al terminar.</p>
-        <button class="btn btn-primary" id="btn-mode-srs">Iniciar Repaso SRS</button>
+        <span class="week-tag">Ripasso intelligente</span>
+        <h2 style="margin:6px 0;">🔁 Ripasso SRS (<span id="srs-due-badge">0</span> da fare)</h2>
+        <p class="muted">Ripassa le schede in sospeso e recupera +2 ❤️ alla fine.</p>
+        <button class="btn btn-primary" id="btn-mode-srs">Inizia Ripasso SRS</button>
       </div>
 
       <div class="card">
-        <span class="week-tag">Modo Cancha</span>
-        <h2 style="margin:6px 0;">⚽ Fútbol con amigos</h2>
-        <p class="muted">Botones XXL, alto contraste y frases reales de partido.</p>
-        <button class="btn btn-secondary" id="btn-mode-cancha">Entrar a Modo Cancha</button>
+        <span class="week-tag">Modo Campo</span>
+        <h2 style="margin:6px 0;">⚽ Calcio con gli amici</h2>
+        <p class="muted">Tasti XXL, alto contrasto e frasi vere da partitella.</p>
+        <button class="btn btn-secondary" id="btn-mode-cancha">Entra in Modo Campo</button>
       </div>
 
       <div class="card">
-        <span class="week-tag">Modo Noche & Fiesta</span>
-        <h2 style="margin:6px 0;">🍻 Bar, antro, shots, cigarro y música</h2>
-        <p class="muted">Pedir ronda, shots, encendedor, bailar, chisme y salir de fiesta.</p>
-        <button class="btn btn-secondary" id="btn-mode-noche">Entrar a Modo Noche</button>
+        <span class="week-tag">Modo Serata & Festa</span>
+        <h2 style="margin:6px 0;">🍻 Bar, discoteca, cicchetti, sigarette e musica</h2>
+        <p class="muted">Ordinare da bere, accendino, ballare, gossip e serata fuori.</p>
+        <button class="btn btn-secondary" id="btn-mode-noche">Entra in Modo Serata</button>
       </div>
 
-      <h2 style="margin-top:18px;">📖 Lecturas rápidas (Chat y Crónica)</h2>
-      <p class="muted">Lee conversaciones reales con palabras tocables y haz el mini-quiz de comprensión.</p>
+      <h2 style="margin-top:18px;">📖 Letture veloci (Chat e Cronaca)</h2>
+      <p class="muted">Leggi chat reali con parole cliccabili e fai il mini-quiz.</p>
       <div class="weeks-grid" id="readings-list" style="margin-bottom:14px;"></div>
 
       <div class="card">
-        <span class="week-tag">Comprensión real</span>
-        <h2 style="margin:6px 0;">🤬 Parolacce + sustitutos seguros</h2>
-        <p class="muted">Entiende qué dicen en la cancha sin meterte en problemas.</p>
-        <button class="btn btn-secondary" id="btn-mode-parolacce">Practicar comprensión</button>
+        <span class="week-tag">Comprensione reale</span>
+        <h2 style="margin:6px 0;">🤬 Parolacce + alternative sicure</h2>
+        <p class="muted">Capisci cosa dicono in campo senza metterti nei guai.</p>
+        <button class="btn btn-secondary" id="btn-mode-parolacce">Allena comprensione</button>
       </div>
     </section>
 
-    <!-- VISTA 3: GRAMÁTICA APLICADA Y MECÁNICA DEL IDIOMA -->
-    <section id="view-grammar" class="view">
-      <h1>Mecánica del Italiano</h1>
-      <p class="muted">Entiende cómo funciona el idioma por dentro para armar tus propias frases sin memorizar de más.</p>
+    <!-- VISTA 3: STUDIO (GRAMMATICA + HO SENTITO QUALCOSA + MEME IT) -->
+    <section id="view-studio" class="view">
+      <h1>Studio & Strada</h1>
+      <p class="muted">La meccanica vera dell'italiano + le frasi che senti dal vivo.</p>
+
+      <h2>🧠 Meccanica dell'Italiano</h2>
       <div id="grammar-modules-list"></div>
-    </section>
 
-    <!-- VISTA 4: OÍ ALGO + HUMOR Y MEMES ITALIANOS -->
-    <section id="view-errors" class="view">
-      <h1>Oí algo con amigos</h1>
-      <p class="muted">Apunta palabras reales que escuchaste; se convierten en tarjetas SRS.</p>
+      <h2 style="margin-top:22px;">⚡ Ho sentito qualcosa (Oí algo)</h2>
+      <p class="muted">Segna parole nuove sentite con gli amici: diventano schede SRS.</p>
       <div class="card">
-        <label class="field-label" for="input-real-it">¿Qué escuchaste en italiano?</label>
-        <input class="input" id="input-real-it" type="text" placeholder="Ej. Che sfiga! / Accendino / Ci sta" />
+        <label class="field-label" for="input-real-it">Cosa hai sentito in italiano?</label>
+        <input class="input" id="input-real-it" type="text" placeholder="Es. Che sfiga! / Accendino / Ci sta" />
 
-        <label class="field-label" for="input-real-es" style="margin-top:10px;">¿Qué significa?</label>
-        <input class="input" id="input-real-es" type="text" placeholder="Ej. ¡Qué mala suerte! / Encendedor" />
+        <label class="field-label" for="input-real-es" style="margin-top:10px;">Cosa significa?</label>
+        <input class="input" id="input-real-es" type="text" placeholder="Es. ¡Qué mala suerte! / Encendedor" />
 
-        <label class="field-label" for="input-real-ctx" style="margin-top:10px;">Contexto</label>
+        <label class="field-label" for="input-real-ctx" style="margin-top:10px;">Contesto</label>
         <select class="input" id="input-real-ctx">
-          <option value="cancha">⚽ Cancha</option>
-          <option value="noche">🍻 Bar / Antro / Fiesta</option>
-          <option value="uni">🎓 Universidad</option>
-          <option value="calle">🗣️ Calle / Amigos</option>
+          <option value="cancha">⚽ Campo / Calcio</option>
+          <option value="noche">🍻 Bar / Discoteca / Festa</option>
+          <option value="uni">🎓 Università</option>
+          <option value="calle">🗣️ Strada / Amici</option>
         </select>
 
-        <button class="btn btn-primary" id="btn-save-real-error" style="margin-top:14px;">💾 Guardar y convertir en tarjeta</button>
+        <button class="btn btn-primary" id="btn-save-real-error" style="margin-top:14px;">💾 Salva e crea scheda</button>
       </div>
 
-      <h2>Mis frases apuntadas</h2>
+      <h3>Le mie frasi salvate</h3>
       <div class="weeks-grid" id="real-errors-list"></div>
-      <button class="btn btn-secondary" id="btn-practice-real-errors" style="margin-top:12px;">🎯 Practicar mis frases apuntadas</button>
+      <button class="btn btn-secondary" id="btn-practice-real-errors" style="margin-top:12px;">🎯 Allena le mie frasi</button>
 
-      <h2 style="margin-top:20px;">😂 Humor y Memes Italianos</h2>
-      <p class="muted">Entiende el sarcasmo, chistes y memes clásicos que te mandan por WhatsApp.</p>
+      <h2 style="margin-top:22px;">😂 Umorismo e Meme Italiani</h2>
+      <p class="muted">Capisci il sarcasmo, le battute e i meme classici da WhatsApp.</p>
       <div class="weeks-grid" id="memes-humor-list"></div>
     </section>
 
-    <!-- VISTA 5: PERFIL, ESTADÍSTICAS Y LOGROS -->
+    <!-- VISTA 4: PROFILO -->
     <section id="view-profile" class="view">
-      <h1>Tu Progreso y Ajustes</h1>
+      <h1>Profilo e Impostazioni</h1>
       <div class="stats-grid">
-        <div class="stat-box"><div class="stat-val" id="stat-min-today">0 min</div><div class="muted">Hoy (meta 10-15)</div></div>
-        <div class="stat-box"><div class="stat-val" id="stat-accuracy">0%</div><div class="muted">Precisión global</div></div>
-        <div class="stat-box"><div class="stat-val" id="stat-mastered">0</div><div class="muted">Dominadas (Caja 4-5)</div></div>
-        <div class="stat-box"><div class="stat-val" id="stat-total-min">0 min</div><div class="muted">Tiempo total</div></div>
+        <div class="stat-box"><div class="stat-val" id="stat-min-today">0 min</div><div class="muted">Oggi (meta 10-15)</div></div>
+        <div class="stat-box"><div class="stat-val" id="stat-accuracy">0%</div><div class="muted">Precisione</div></div>
+        <div class="stat-box"><div class="stat-val" id="stat-mastered">0</div><div class="muted">Padroneggiate (4-5)</div></div>
+        <div class="stat-box"><div class="stat-val" id="stat-total-min">0 min</div><div class="muted">Tempo totale</div></div>
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0;">⚠️ Puntos débiles detectados</h3>
+        <h3 style="margin-top:0;">⚠️ Punti deboli rilevati</h3>
         <div id="weak-topics-list"></div>
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0;">🏅 Logros desbloqueados</h3>
+        <h3 style="margin-top:0;">🏅 Traguardi sbloccati</h3>
         <div class="weeks-grid" id="badges-grid"></div>
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0;">⚙️ Ajustes de Audio y Contenido</h3>
-        <label class="field-label" for="input-tts-rate">Velocidad de voz italiana: <strong id="tts-rate-label">0.9x</strong></label>
+        <h3 style="margin-top:0;">⚙️ Audio e Contenuti</h3>
+        <label class="field-label" for="input-tts-rate">Velocità voce italiana: <strong id="tts-rate-label">0.9x</strong></label>
         <input type="range" id="input-tts-rate" min="0.65" max="1.15" step="0.05" value="0.9" style="width:100%; margin:8px 0;" />
-        <button class="btn btn-secondary" id="btn-test-tts" type="button" style="margin-bottom:12px;">🔊 Probar voz italiana</button>
+        <button class="btn btn-secondary" id="btn-test-tts" type="button" style="margin-bottom:12px;">🔊 Prova voce italiana</button>
 
         <label style="display:flex; align-items:center; gap:10px; font-weight:600; cursor:pointer;">
           <input type="checkbox" id="toggle-vulgar" style="width:20px; height:20px;" />
-          Incluir comprensión de groserías en el módulo Parolacce
+          Includi parolacce nel modulo comprensione
         </label>
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0;">💾 Respaldo Offline (JSON)</h3>
+        <h3 style="margin-top:0;">💾 Backup Offline (JSON)</h3>
         <div style="display:flex; gap:8px;">
-          <button class="btn btn-secondary" id="btn-export-json" type="button">⬇ Exportar</button>
-          <button class="btn btn-secondary" id="btn-import-json" type="button">⬆ Importar</button>
+          <button class="btn btn-secondary" id="btn-export-json" type="button">⬇ Esporta</button>
+          <button class="btn btn-secondary" id="btn-import-json" type="button">⬆ Importa</button>
           <input type="file" id="input-import-file" accept=".json" style="display:none;" />
         </div>
-        <button class="btn btn-danger" id="btn-reset-all" type="button" style="margin-top:10px;">🗑️ Reiniciar progreso</button>
+        <button class="btn btn-danger" id="btn-reset-all" type="button" style="margin-top:10px;">🗑️ Azzera progressi</button>
       </div>
     </section>
 
@@ -169,11 +168,11 @@
     <section id="view-warmup" class="view">
       <div class="card">
         <div class="row-between">
-          <span class="week-tag">⚡ Calentamiento rápido</span>
-          <button class="stat-pill" id="btn-warmup-skip" type="button">Saltar →</button>
+          <span class="week-tag">⚡ Riscaldamento veloce</span>
+          <button class="stat-pill" id="btn-warmup-skip" type="button">Salta →</button>
         </div>
-        <h2 style="margin:10px 0 4px;">Conecta los 4 pares antes de empezar</h2>
-        <p class="muted" id="warmup-status" style="margin:0 0 12px;">Toca una palabra en italiano y luego su significado en español.</p>
+        <h2 style="margin:10px 0 4px;">Collega le 4 coppie prima di iniziare</h2>
+        <p class="muted" id="warmup-status" style="margin:0 0 12px;">Tocca una parola in italiano e poi il suo significato.</p>
 
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <div id="warmup-col-it" style="display:flex; flex-direction:column; gap:8px;"></div>
@@ -182,10 +181,10 @@
       </div>
     </section>
 
-    <!-- VISTA 6: MOTOR DE QUIZ / LECTURA / GRAMÁTICA -->
+    <!-- VISTA QUIZ -->
     <section id="view-quiz" class="view">
       <div class="quiz-header">
-        <button class="stat-pill" id="btn-quiz-exit" aria-label="Salir">✕</button>
+        <button class="stat-pill" id="btn-quiz-exit" aria-label="Esci">✕</button>
         <div class="progress-bar"><div class="progress-fill" id="quiz-progress-fill"></div></div>
         <span class="muted" id="quiz-counter">1/10</span>
       </div>
@@ -198,9 +197,9 @@
         <div id="quiz-glossary" style="display:none; flex-wrap:wrap; gap:6px; margin:8px 0;"></div>
         <div id="quiz-glossary-tip" class="offline-pill" style="display:none; margin-bottom:8px;"></div>
 
-        <div class="phonetic" id="quiz-phonetic" style="display:none;"></div>
-        <div style="margin-top:8px;">
-          <button class="speak-btn" id="btn-speak" type="button">🔊 Escuchar frase</button>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:8px 0 4px;">
+          <div class="phonetic" id="quiz-phonetic" style="display:none; margin:0;"></div>
+          <button class="speak-btn" id="btn-speak" type="button">🔊 Ascolta</button>
         </div>
         <div class="options-list" id="quiz-options"></div>
       </div>
@@ -209,33 +208,32 @@
         <div class="feedback-title" id="fb-title"></div>
         <div class="feedback-note" id="fb-note"></div>
       </div>
-      <button class="btn btn-primary" id="btn-quiz-next" style="display:none; margin-top:12px;">Continuar →</button>
+      <button class="btn btn-primary" id="btn-quiz-next" style="display:none; margin-top:12px;">Continua →</button>
     </section>
 
-    <!-- VISTA 7: RESUMEN DE SESIÓN -->
+    <!-- VISTA RISULTATI -->
     <section id="view-results" class="view">
       <div class="card" style="text-align:center;">
         <div style="font-size:3rem;" id="res-emoji">🏆</div>
-        <h1 id="res-title">¡Sesión completada!</h1>
+        <h1 id="res-title">Sessione completata!</h1>
         <p class="muted" id="res-subtitle"></p>
         <div class="stats-grid" style="margin-top:14px;">
-          <div class="stat-box"><div class="stat-val" id="res-score">0%</div><div class="muted">Precisión 1er intento</div></div>
-          <div class="stat-box"><div class="stat-val" id="res-xp">+0 XP</div><div class="muted">XP ganada</div></div>
+          <div class="stat-box"><div class="stat-val" id="res-score">0%</div><div class="muted">Precisione 1° tentativo</div></div>
+          <div class="stat-box"><div class="stat-val" id="res-xp">+0 XP</div><div class="muted">XP guadagnati</div></div>
         </div>
         <div id="res-mistakes-box" style="text-align:left; margin-top:12px;"></div>
-        <button class="btn btn-primary" id="btn-res-retry" style="margin-top:12px; display:none;">🔁 Reintentar sesión (meta ≥ 80%)</button>
-        <button class="btn btn-secondary" id="btn-res-home" style="margin-top:8px;">Volver al Mapa</button>
+        <button class="btn btn-primary" id="btn-res-retry" style="margin-top:12px; display:none;">🔁 Riprova sessione (meta ≥ 80%)</button>
+        <button class="btn btn-secondary" id="btn-res-home" style="margin-top:8px;">Torna alla Mappa</button>
       </div>
     </section>
   </main>
 
-  <!-- BARRA INFERIOR DE 5 PESTAÑAS -->
+  <!-- BARRA INFERIORE DI 4 PESTAÑAS EN ITALIANO -->
   <nav class="bottom-nav" id="bottom-nav">
-    <button class="nav-btn active" data-view="view-home"><span class="nav-icon">🗺️</span>Mapa</button>
-    <button class="nav-btn" data-view="view-modes"><span class="nav-icon">⚽</span>Modos</button>
-    <button class="nav-btn" data-view="view-grammar"><span class="nav-icon">🧠</span>Gramática</button>
-    <button class="nav-btn" data-view="view-errors"><span class="nav-icon">⚡</span>Oí algo</button>
-    <button class="nav-btn" data-view="view-profile"><span class="nav-icon">👤</span>Perfil</button>
+    <button class="nav-btn active" data-view="view-home"><span class="nav-icon">🗺️</span>Gioco</button>
+    <button class="nav-btn" data-view="view-modes"><span class="nav-icon">⚡</span>Modi</button>
+    <button class="nav-btn" data-view="view-studio"><span class="nav-icon">🧠</span>Studio</button>
+    <button class="nav-btn" data-view="view-profile"><span class="nav-icon">👤</span>Profilo</button>
   </nav>
 
   <script type="module" src="./js/app.js"></script>

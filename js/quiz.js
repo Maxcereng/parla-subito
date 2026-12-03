@@ -582,7 +582,7 @@ function renderCurrentQuestion() {
     speakBtn.style.display = "inline-flex";
     speakBtn.style.minHeight = isCancha ? "62px" : "44px";
     speakBtn.style.width = isCancha ? "100%" : "auto";
-    speakBtn.textContent = isCancha ? "🔊 ESCUCHAR EN CANCHA" : "🔊 Escuchar frase";
+    speakBtn.textContent = isCancha ? "🔊 Ascolta" : "🔊 Ascolta";
     speakBtn.onclick = () => speakItalian(q.speak);
   }
 
@@ -648,7 +648,7 @@ function finalizeQuestionResult(q, isCorrect, correctAnswerText, explanationText
   speakBtn.style.display = "inline-flex";
   speakBtn.style.width = "auto";
   speakBtn.style.minHeight = "44px";
-  speakBtn.textContent = "🔊 Repetir pronunciación";
+  speakBtn.textContent = "🔊 Ripeti";
   speakBtn.onclick = () => speakItalian(q.speak);
 
   const fbBox = document.getElementById("quiz-feedback");

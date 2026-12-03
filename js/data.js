@@ -456,31 +456,41 @@ const BUILDER_SEEDS = [
   { week: "S10", topic: "noche", modes: ["normal", "noche"], sceneSvg: `<svg viewBox="0 0 240 74" width="100%" height="74"><rect width="240" height="74" rx="12" fill="#312e81"/><text x="20" y="48" font-size="28">🎧 🎸 🌃</text><text x="12" y="18" fill="#e0e7ff" font-size="11" font-weight="bold">NOCHE COMPLETA DE FIESTA</text></svg>`, prompt: "Arma la frase: 'Esta noche hay música en vivo en el club'", speak: "Stasera c'è musica dal vivo al locale", phonetic: "sta-SE-ra chè MU-zi-ka dal VI-vo al lo-KA-le", glossary: { "musica dal vivo": "música en vivo", locale: "club / antro" }, targetTokens: ["Stasera", "c'è", "musica", "dal", "vivo", "al", "locale"], extraTokens: ["ci sono", "domani"], note: "Hay (singular) = 'c'è'." }
 ];
 
-// Generador determinista de los 500 ejercicios únicos (S1-S10 x N1-N5 x 10)
+// Generador determinista de los 500 ejercicios únicos (S1-S10 x N1-N5 x 10 sin repetición)
 function buildFull500Catalog() {
   const catalog = [];
   const subIds = ["N1", "N2", "N3", "N4", "N5"];
 
   WEEKS_PLAN.forEach((weekObj, wIdx) => {
     const wId = weekObj.id;
-    const weekSeeds = BASE_SEEDS.filter((s) => s.week === wId);
-    const prevSeeds = BASE_SEEDS.filter((s) => s.week !== wId);
+    const ownSeeds = BASE_SEEDS.filter((s) => s.week === wId);
+    const neighborWeek = WEEKS_PLAN[(wIdx + 1) % WEEKS_PLAN.length].id;
+    const prevWeek = WEEKS_PLAN[(wIdx + WEEKS_PLAN.length - 1) % WEEKS_PLAN.length].id;
+    const extraSeeds = BASE_SEEDS.filter((s) => s.week === neighborWeek || s.week === prevWeek);
+
+    // Pool de 10 semillas distintas para esta semana (5 propias + 5 vecinas sin duplicados)
+    const tenDistinctSeeds = [...ownSeeds, ...extraSeeds].slice(0, 10);
+
     const weekBuilders = BUILDER_SEEDS.filter((b) => b.week === wId);
     const allBuilders = BUILDER_SEEDS;
 
     subIds.forEach((subId, sIdx) => {
+      // Rotación coprima (paso 3 o 7 sobre 10) para recorrer las 10 semillas distintas sin repetir ninguna en el bloque de 10
+      const step = sIdx % 2 === 0 ? 3 : 7;
+      const offset = sIdx * 2;
+
       for (let qNum = 0; qNum < 10; qNum++) {
         const uniqueId = `${wId}_${subId}_${qNum + 1}`;
-        const seedIdx = (sIdx * 3 + qNum) % weekSeeds.length;
-        const base = weekSeeds[seedIdx];
+        const seedIdx = (offset + qNum * step) % tenDistinctSeeds.length;
+        const base = tenDistinctSeeds[seedIdx];
 
-        // En N4 y en 3 preguntas de N5 metemos ejercicios dinámicos de armar oración / conjugar
+        // En N4 (5 ejercicios) y N5 (3 ejercicios) metemos constructores visuales distintos
         const useBuilder =
           (subId === "N4" && qNum % 2 === 0) ||
-          (subId === "N5" && qNum % 3 === 0);
+          (subId === "N5" && (qNum === 1 || qNum === 5 || qNum === 8));
 
         if (useBuilder) {
-          const bPool = weekBuilders.length > 0 ? weekBuilders : allBuilders;
+          const bPool = [...weekBuilders, ...allBuilders];
           const bSeed = bPool[(qNum + wIdx + sIdx) % bPool.length];
           catalog.push({
             id: uniqueId,
@@ -492,7 +502,7 @@ function buildFull500Catalog() {
             skill: "produccion",
             modes: bSeed.modes,
             sceneSvg: bSeed.sceneSvg,
-            prompt: `[${wId}·${subId} #${qNum + 1}] ${bSeed.prompt}`,
+            prompt: bSeed.prompt,
             speak: bSeed.speak,
             phonetic: bSeed.phonetic,
             glossary: bSeed.glossary || {},
@@ -506,54 +516,39 @@ function buildFull500Catalog() {
           continue;
         }
 
-        // Variación progresiva según el sub-nivel N1..N5 para que nunca se repita idéntica
-        let itemSource = base;
-        let promptPrefix = "";
-
-        if (subId === "N1") {
-          promptPrefix = `Vocabulario clave · `;
-        } else if (subId === "N2") {
-          promptPrefix = `En situación real · `;
-        } else if (subId === "N3") {
-          promptPrefix = `Foco en mecánica · `;
-        } else if (subId === "N4") {
-          promptPrefix = `Producción rápida · `;
-        } else if (subId === "N5") {
-          // Jefe de semana: combina la semana actual con retos de semanas previas
-          if (qNum >= 6 && prevSeeds.length > 0) {
-            itemSource = prevSeeds[(wIdx * 7 + qNum) % prevSeeds.length];
-            promptPrefix = `👑 Reto Jefe (Repaso cruzado) · `;
-          } else {
-            promptPrefix = `👑 Reto Jefe ${wId} · `;
-          }
-        }
-
-        // En preguntas pares de N2/N4 invertimos a modo "¿Cómo suena / qué respondes?" si aplica
-        const isAudioChallenge = (subId === "N2" || subId === "N5") && qNum % 3 === 1 && itemSource.skill === "comprension";
+        const promptPrefix =
+          subId === "N1"
+            ? "Base · "
+            : subId === "N2"
+            ? "Situación · "
+            : subId === "N3"
+            ? "Mecánica · "
+            : subId === "N4"
+            ? "Producción · "
+            : "👑 Sfida · ";
 
         catalog.push({
           id: uniqueId,
           level: subId,
           week: wId,
           subLevel: subId,
-          topic: itemSource.topic,
+          topic: base.topic,
           type: "mcq",
-          skill: isAudioChallenge ? "comprension" : itemSource.skill,
-          modes: itemSource.modes,
-          prompt: `${promptPrefix}${itemSource.prompt}`,
-          speak: itemSource.speak,
-          phonetic: itemSource.phonetic,
-          glossary: itemSource.glossary || {},
-          options: itemSource.options,
-          optionNotes: itemSource.optionNotes,
-          answer: itemSource.answer,
-          note: itemSource.note
+          skill: base.skill,
+          modes: base.modes,
+          prompt: `${promptPrefix}${base.prompt}`,
+          speak: base.speak,
+          phonetic: base.phonetic,
+          glossary: base.glossary || {},
+          options: base.options,
+          optionNotes: base.optionNotes,
+          answer: base.answer,
+          note: base.note
         });
       }
     });
   });
 
-  // Módulo Parolacce (solo comprensión + sustitutos seguros)
   const parolacceItems = [
     { id: "par_01", level: "PAROLACCE", week: "S5", subLevel: "N1", topic: "parolacce", type: "mcq", skill: "comprension", modes: ["parolacce"], isVulgar: true, prompt: "En la cancha un rival falla un gol solo y grita 'Cazzo!'. ¿Qué expresó y qué sustituto seguro usas tú?", speak: "Cavolo! Che sfiga!", phonetic: "KA-vo-lo! ke SFI-ga", options: ["Expresó rabia/frustración; tú dices 'Cavolo!' o 'Porca miseria!'", "Te insultó a ti; tú respondes 'Grazie'", "Pidió cambio; tú dices 'Va bene'", "Celebró el gol; tú dices 'Grande!'"], optionNotes: ["¡Exacto! 'Cazzo' es interjección de enojo; tus sustitutos seguros son 'Cavolo!' o 'Mannaggia!'.", "Incorrecto: no es un insulto dirigido a ti.", "Incorrecto: no pide cambio.", "Incorrecto: es frustración por fallar."], answer: 0, note: "Usa 'Cavolo!' o 'Mannaggia!'." },
     { id: "par_02", level: "PAROLACCE", week: "S5", subLevel: "N1", topic: "parolacce", type: "mcq", skill: "comprension", modes: ["parolacce"], isVulgar: true, prompt: "Un compañero dice 'Che palle, piove!'. ¿Qué quiere decir?", speak: "Che palle!", phonetic: "ke PAL-le", glossary: { piove: "llueve" }, options: ["¡Qué flojera / qué fastidio, está lloviendo!", "¡Qué buenos balones!", "¡Qué emoción!", "¡Vamos a jugar!"], optionNotes: ["¡Bien! 'Che palle' = qué hueva / fastidio (versión limpia: 'Che noia!').", "Falso amigo: aquí no habla de balones.", "Incorrecto: expresa fastidio.", "Incorrecto: se queja de la lluvia."], answer: 0, note: "Versión limpia: 'Che noia!'." },
