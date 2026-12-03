@@ -371,5 +371,14 @@ const PAROLACCE_ITEMS = [
 
 export const ITEMS_BANK = [
   ...S1_ITEMS,
+  ...S2_ITEMS,
+  ...S3_ITEMS,
+  ...S4_ITEMS,
+  ...S5_ITEMS,
+  ...S6_ITEMS,
+  ...S7_ITEMS,
+  ...S8_ITEMS,
+  ...S9_ITEMS,
+  ...S10_ITEMS,
   ...PAROLACCE_ITEMS
 ];
