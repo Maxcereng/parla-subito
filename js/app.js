@@ -96,7 +96,7 @@ function switchView(viewId, hideNav = false) {
    ===================================================================== */
 function renderQuests() {
   const returned = ensureDailyQuests();
-  const list = Array.isArray(returned) ? returned : (appState.dailyQuests?.items || appState.dailyQuests || []);
+  const list = Array.isArray(returned) ? returned : (appState.dailyQuests?.list || []);
   const container = document.getElementById("quests-list");
   if (!container) return;
 
