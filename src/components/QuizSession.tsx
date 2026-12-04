@@ -108,7 +108,33 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   const [results, setResults] = useState<{ itemId: string; isCorrect: boolean; topic?: string }[]>([]);
   const [finished, setFinished] = useState(false);
 
-  if (!items || items.length === 0) {
+  const current: any = items && items.length > 0 ? items[idx] : null;
+  const isBuilder = Boolean(current && (current.type === 'builder' || Array.isArray(current.tokens)));
+
+  const correctAnswerText = useMemo(() => {
+    if (!current) return '';
+    if (typeof current.answer === 'number' && Array.isArray(current.options)) {
+      return String(current.options[current.answer] ?? '');
+    }
+    if (Array.isArray(current.answer)) {
+      return current.answer.join(' ');
+    }
+    return String(current.answer ?? '');
+  }, [current]);
+
+  const shuffledOptions = useMemo(() => {
+    if (!current) return [];
+    if (isBuilder) {
+      const rawTokens = Array.isArray(current.tokens)
+        ? current.tokens
+        : correctAnswerText.split(/\s+/).filter(Boolean);
+      return shuffle(rawTokens);
+    }
+    const opts = Array.isArray(current.options) ? current.options : [correctAnswerText];
+    return shuffle(opts);
+  }, [current, correctAnswerText, isBuilder]);
+
+  if (!items || items.length === 0 || !current) {
     return (
       <section className="view active">
         <div className="card">
@@ -120,30 +146,6 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       </section>
     );
   }
-
-  const current = items[idx];
-  const isBuilder = current.type === 'builder' || Array.isArray(current.tokens);
-
-  const correctAnswerText = useMemo(() => {
-    if (typeof current.answer === 'number' && Array.isArray(current.options)) {
-      return String(current.options[current.answer] ?? '');
-    }
-    if (Array.isArray(current.answer)) {
-      return current.answer.join(' ');
-    }
-    return String(current.answer ?? '');
-  }, [current]);
-
-  const shuffledOptions = useMemo(() => {
-    if (isBuilder) {
-      const rawTokens = Array.isArray(current.tokens)
-        ? current.tokens
-        : correctAnswerText.split(/\s+/).filter(Boolean);
-      return shuffle(rawTokens);
-    }
-    const opts = Array.isArray(current.options) ? current.options : [correctAnswerText];
-    return shuffle(opts);
-  }, [current, correctAnswerText, isBuilder]);
 
   const registerOutcome = (userAnswer: string, ok: boolean) => {
     setSelected(userAnswer);
