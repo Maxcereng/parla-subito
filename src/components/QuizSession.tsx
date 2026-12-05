@@ -37,8 +37,12 @@ function normalizeStr(val: string): string {
   return val
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([?.!,;:])/g, '$1');
+    .replace(/[¿?¡!.,;:"]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export const QuizSession: React.FC<QuizSessionProps> = ({
@@ -108,11 +112,22 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   const [firstTryCorrect, setFirstTryCorrect] = useState(0);
   const [results, setResults] = useState<{ itemId: string; isCorrect: boolean; topic?: string }[]>([]);
   const [finished, setFinished] = useState(false);
+  const [activeHint, setActiveHint] = useState<{ term: string; translation: string } | null>(null);
 
   const current: any = items && items.length > 0 ? items[idx] : null;
   const isBuilder = Boolean(current && (current.type === 'builder' || Array.isArray(current.tokens)));
 
-  // Detecta si el ejercicio es de escucha pura para evitar spoilers antes de responder
+  const correctAnswerText = useMemo(() => {
+    if (!current) return '';
+    if (typeof current.answer === 'number' && Array.isArray(current.options)) {
+      return String(current.options[current.answer] ?? '');
+    }
+    if (Array.isArray(current.answer)) {
+      return current.answer.join(' ');
+    }
+    return String(current.answer ?? '');
+  }, [current]);
+
   const isListeningChallenge = useMemo(() => {
     if (!current) return false;
     const promptStr = String(current.prompt || '');
@@ -125,6 +140,29 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     );
   }, [current]);
 
+  // Detecta si `speak` / `phonetic` contienen la respuesta correcta en italiano (e.g. "Tutto a posto, tu?")
+  const doesSpeakRevealAnswer = useMemo(() => {
+    if (!current || isListeningChallenge) return false;
+    const normSpeak = normalizeStr(String(current.speak || ''));
+    const normAns = normalizeStr(correctAnswerText);
+    const normPhon = normalizeStr(String(current.phonetic || '').replace(/-/g, ''));
+    if (!normAns) return false;
+    if (normSpeak && (normSpeak === normAns || normSpeak.includes(normAns) || normAns.includes(normSpeak))) {
+      return true;
+    }
+    if (normPhon && (normPhon === normAns || normPhon.includes(normAns))) {
+      return true;
+    }
+    return false;
+  }, [current, correctAnswerText, isListeningChallenge]);
+
+  // Frase en italiano que aparece entre comillas en el enunciado (si existe, para poder escucharla sin spoilear la respuesta)
+  const quotedPromptItalian = useMemo(() => {
+    if (!current) return null;
+    const match = String(current.prompt || '').match(/'([^']+)'/);
+    return match ? match[1] : null;
+  }, [current]);
+
   // Reproduce el audio automáticamente al llegar a un ejercicio de escucha pura
   useEffect(() => {
     if (current && isListeningChallenge && current.speak && selected === null && !finished) {
@@ -132,16 +170,79 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     }
   }, [idx, current, isListeningChallenge, selected, finished, ttsRate]);
 
-  const correctAnswerText = useMemo(() => {
-    if (!current) return '';
-    if (typeof current.answer === 'number' && Array.isArray(current.options)) {
-      return String(current.options[current.answer] ?? '');
-    }
-    if (Array.isArray(current.answer)) {
-      return current.answer.join(' ');
-    }
-    return String(current.answer ?? '');
-  }, [current]);
+  // Diccionario seguro de vocablos subrayables en el enunciado (excluye el término si el ejercicio pregunta justo qué significa ese término)
+  const safeGlossaryEntries = useMemo(() => {
+    if (!current || !current.glossary || typeof current.glossary !== 'object') return [];
+    const promptLower = String(current.prompt || '').toLowerCase();
+    const normAns = normalizeStr(correctAnswerText);
+
+    return Object.entries(current.glossary)
+      .filter(([term, translation]) => {
+        const tLower = term.toLowerCase().trim();
+        const normTrans = normalizeStr(String(translation));
+        // Evitar spoilear si la pregunta dice: "Aquí 'Prego' significa:" o si la traducción es la respuesta misma
+        if (promptLower.includes(`'${tLower}' significa`) || promptLower.includes(`"${tLower}" significa`)) {
+          return false;
+        }
+        if (normAns && (normTrans === normAns || normAns.includes(normTrans))) {
+          return false;
+        }
+        return tLower.length > 1;
+      })
+      .sort((a, b) => b[0].length - a[0].length);
+  }, [current, correctAnswerText]);
+
+  // Renderiza el prompt con subrayado punteado en los vocablos del glosario del ejercicio
+  const renderAnnotatedPrompt = (promptText: string) => {
+    if (safeGlossaryEntries.length === 0) return promptText;
+
+    const pattern = new RegExp(
+      `(${safeGlossaryEntries.map(([term]) => escapeRegex(term)).join('|')})`,
+      'gi'
+    );
+    const parts = promptText.split(pattern);
+
+    return parts.map((part, i) => {
+      const matchedEntry = safeGlossaryEntries.find(
+        ([term]) => term.toLowerCase() === part.toLowerCase()
+      );
+      if (!matchedEntry) return <React.Fragment key={i}>{part}</React.Fragment>;
+
+      const [, translation] = matchedEntry;
+      const isSelectedHint = activeHint?.term.toLowerCase() === part.toLowerCase();
+
+      return (
+        <span
+          key={i}
+          role="button"
+          tabIndex={0}
+          onClick={() =>
+            setActiveHint(
+              isSelectedHint ? null : { term: part, translation: String(translation) }
+            )
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setActiveHint(
+                isSelectedHint ? null : { term: part, translation: String(translation) }
+              );
+            }
+          }}
+          title={`Toca para ver traducción: ${String(translation)}`}
+          style={{
+            borderBottom: '2px dashed var(--accent)',
+            paddingBottom: '1px',
+            cursor: 'pointer',
+            color: isSelectedHint ? 'var(--accent)' : 'inherit',
+            transition: 'color 0.15s ease'
+          }}
+        >
+          {part}
+        </span>
+      );
+    });
+  };
 
   const shuffledOptions = useMemo(() => {
     if (!current) return [];
@@ -217,6 +318,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       setSelectedIdx(null);
       setBuiltTokens([]);
       setIsCorrect(null);
+      setActiveHint(null);
     } else {
       setFinished(true);
       onCompleteSession({
@@ -266,15 +368,17 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   const progressPct = Math.round(((idx + (selected ? 1 : 0)) / items.length) * 100);
   const usedBankIndices = new Set(builtTokens.map((b) => b.bankIdx));
 
-  // Nota de retroalimentación específica de la opción elegida (si existe en optionNotes) o nota general
   const specificOptionNote =
     selectedIdx !== null && Array.isArray(current.optionNotes) ? current.optionNotes[selectedIdx] : null;
   const feedbackDetail = specificOptionNote || current.note;
 
-  // Historias / Lecturas: soporta messages (chat/crónica) o lines
   const storyMessages = readingContext
     ? readingContext.messages || readingContext.lines || []
     : [];
+
+  // ¿Qué texto puede reproducir el botón Ascolta antes de responder sin hacer spoiler?
+  const preAnswerSpeakText = doesSpeakRevealAnswer ? quotedPromptItalian : current.speak;
+  const hidePhoneticBeforeAnswer = selected === null && (isListeningChallenge || doesSpeakRevealAnswer);
 
   return (
     <section className="view active">
@@ -369,9 +473,37 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
           {combo >= 2 && <span className="week-tag">🔥 Combo x{combo >= 4 ? '2' : '1.5'}</span>}
         </div>
 
-        <div className="quiz-prompt">{current.prompt}</div>
+        <div className="quiz-prompt">{renderAnnotatedPrompt(String(current.prompt || ''))}</div>
 
-        {/* En modo escucha pura ocultamos la fonética hasta que el usuario responda para no hacer spoiler */}
+        {safeGlossaryEntries.length > 0 && (
+          <div style={{ marginTop: '6px' }}>
+            {activeHint ? (
+              <div
+                onClick={() => setActiveHint(null)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '5px 10px',
+                  borderRadius: '8px',
+                  background: 'rgba(59, 130, 246, 0.14)',
+                  border: '1px dashed var(--accent)',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer'
+                }}
+              >
+                <span>📖 <strong>{activeHint.term}</strong> → {activeHint.translation}</span>
+                <span className="muted" style={{ fontSize: '0.72rem' }}>✕</span>
+              </div>
+            ) : (
+              <div className="muted" style={{ fontSize: '0.75rem' }}>
+                💡 Toca las palabras subrayadas con rayas para ver su traducción
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* En modo escucha pura ocultamos la fonética hasta que el usuario responda */}
         {isListeningChallenge && selected === null ? (
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: '12px 0' }}>
             {current.speak && (
@@ -397,12 +529,16 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
           </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', margin: '8px 0' }}>
-            {current.phonetic ? <div className="phonetic" style={{ margin: 0 }}>{current.phonetic}</div> : <span />}
-            {current.speak && (
+            {!hidePhoneticBeforeAnswer && current.phonetic ? (
+              <div className="phonetic" style={{ margin: 0 }}>{current.phonetic}</div>
+            ) : (
+              <span />
+            )}
+            {(selected !== null ? current.speak : preAnswerSpeakText) && (
               <button
                 className="speak-btn"
                 type="button"
-                onClick={() => speakItalian(current.speak, ttsRate)}
+                onClick={() => speakItalian(selected !== null ? current.speak : preAnswerSpeakText, ttsRate)}
               >
                 🔊 Ascolta
               </button>
@@ -505,9 +641,9 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
         <>
           <div className={`feedback-box ${isCorrect ? 'correct' : 'wrong'}`} style={{ display: 'block' }}>
             <div className="feedback-title">{isCorrect ? '✅ ¡Esatto!' : `❌ Risposta: ${correctAnswerText}`}</div>
-            {isListeningChallenge && current.speak && (
+            {current.speak && (
               <div style={{ fontSize: '0.88rem', marginTop: '4px', fontWeight: 600 }}>
-                🗣️ Audio: “{current.speak}”
+                🗣️ “{current.speak}” {current.phonetic ? `(${current.phonetic})` : ''}
               </div>
             )}
             {feedbackDetail && <div className="feedback-note">{feedbackDetail}</div>}
