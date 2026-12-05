@@ -45,33 +45,85 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Diccionario de respaldo para palabras frecuentes en enunciados cuando no vienen explícitas en `glossary`
-const INLINE_IT_DICT: Record<string, string> = {
-  ciao: 'hola / adiós',
-  bello: 'amigo / guapo (coloquial)',
+// Expresiones compuestas que no tienen sentido traducidas palabra por palabra
+const MULTIWORD_DICT: Record<string, string> = {
   'come va': '¿cómo va? / ¿qué tal?',
   'ci vediamo': 'nos vemos',
+  'grazie mille': 'mil gracias',
+  'per favore': 'por favor',
+  'per piacere': 'por favor',
+  'va bene': 'está bien / vale',
+  'meno male': 'menos mal',
+  'non vale': 'no se vale',
+  'lascia stare': 'déjalo así / no hagas caso',
+  'in bocca al lupo': '¡mucha suerte!',
+  'a dopo': 'hasta luego',
+  'a presto': 'hasta pronto',
+  'a domani': 'hasta mañana',
+  'ci sto': 'le entro / me apunto',
+  'che sfiga': '¡qué mala suerte!',
+  'che palle': '¡qué fastidio / flojera!',
+  'ma dai': '¡venga ya! / ¡no me digas!'
+};
+
+// Diccionario palabra por palabra para vocabulario dentro de frases en italiano
+const WORD_DICT: Record<string, string> = {
+  ciao: 'hola / adiós',
+  bello: 'amigo / guapo (coloquial)',
+  bella: 'amiga / guapa (coloquial)',
   stasera: 'esta noche',
   domani: 'mañana',
   oggi: 'hoy',
+  ieri: 'ayer',
   prego: 'adelante / de nada / por favor',
   dimmi: 'dime',
+  dica: 'dígame (formal)',
   scusa: 'disculpa (tú)',
-  mi: 'me / a mí',
+  scusami: 'discúlpame',
   scusi: 'disculpe (usted)',
   grazie: 'gracias',
-  mille: 'mil',
   figurati: 'de nada / ni lo menciones',
   allora: 'entonces / bueno',
   dai: 'dale / venga / vamos',
   raga: 'chavos / amigos',
   ragazzi: 'chicos / amigos',
+  ragazze: 'chicas / amigas',
   conto: 'cuenta',
   subito: 'enseguida / ahora mismo',
   certo: 'claro / por supuesto',
   magari: 'ojalá / tal vez / con gusto',
   boh: 'no sé / ni idea',
-  vabbè: 'bueno / está bien'
+  vabbè: 'bueno / está bien',
+  buongiorno: 'buenos días',
+  buonasera: 'buenas tardes / noches',
+  buonanotte: 'buenas noches (al dormir)',
+  arrivederci: 'hasta luego / adiós',
+  permesso: 'con permiso / paso',
+  piacere: 'mucho gusto',
+  quanto: 'cuánto',
+  costa: 'cuesta',
+  vorrei: 'quisiera / me gustaría',
+  prendo: 'tomo / pido',
+  birra: 'cerveza',
+  acqua: 'agua',
+  caffè: 'café',
+  panino: 'sándwich / bocadillo',
+  treno: 'tren',
+  biglietto: 'boleto / billete',
+  stazione: 'estación',
+  bagno: 'baño',
+  destra: 'derecha',
+  sinistra: 'izquierda',
+  dritto: 'derecho / recto',
+  amico: 'amigo',
+  amica: 'amiga',
+  lavoro: 'trabajo',
+  casa: 'casa',
+  soldi: 'dinero',
+  tempo: 'tiempo',
+  ora: 'ahora / hora',
+  tardi: 'tarde',
+  presto: 'temprano / pronto'
 };
 
 export const QuizSession: React.FC<QuizSessionProps> = ({
@@ -95,7 +147,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     }
     if (config.mode === 'reading' && config.readingId) {
       const r: any = READINGS_BANK.find((rd: any) => rd.id === config.readingId);
-      return { initialItems: r ? r.questions : [], readingContext: r || null };
+      return { items: r ? r.questions : [], initialItems: r ? r.questions : [], readingContext: r || null };
     }
     if (config.mode === 'srs') {
       const due = getDueItems(state);
@@ -131,7 +183,6 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     return { initialItems: shuffle(ITEMS_BANK).slice(0, 10), readingContext: null };
   }, [config, state]);
 
-  // Cola dinámica: empieza con las 10 preguntas iniciales y reencola al final las que se respondan mal
   const [queue, setQueue] = useState<any[]>(() =>
     initialItems.map((it: any, i: number) => ({
       ...it,
@@ -206,138 +257,175 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     }
   }, [idx, current, isListeningChallenge, selected, finished, ttsRate]);
 
-  // Construye las pistas de vocabulario en italiano del enunciado (de `glossary`, diccionario base y frases entre comillas)
-  const hintEntries = useMemo(() => {
-    if (!current) return [];
-    const promptStr = String(current.prompt || '');
-    const promptLower = promptStr.toLowerCase();
+  // Diccionario combinado por unidad atómica (modismos indivisibles + palabras sueltas)
+  const tokenGlossaryMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!current) return map;
+
+    const promptLower = String(current.prompt || '').toLowerCase();
     const normAns = normalizeStr(correctAnswerText);
 
-    const map = new Map<string, string>();
+    const isSpoiler = (term: string, trans: string) => {
+      const tLower = term.toLowerCase().trim();
+      const normTrans = normalizeStr(trans);
+      if (
+        promptLower.includes(`'${tLower}' significa`) ||
+        promptLower.includes(`"${tLower}" significa`) ||
+        promptLower.includes(`qué significa '${tLower}'`)
+      ) {
+        return true;
+      }
+      if (normAns && normTrans === normAns) {
+        return true;
+      }
+      return false;
+    };
 
-    // 1. Entradas explícitas del glosario del ítem
+    // 1. Modismos indivisibles base
+    for (const [phrase, trans] of Object.entries(MULTIWORD_DICT)) {
+      if (!isSpoiler(phrase, trans)) map.set(phrase.toLowerCase(), trans);
+    }
+
+    // 2. Palabras sueltas base
+    for (const [word, trans] of Object.entries(WORD_DICT)) {
+      if (!isSpoiler(word, trans)) map.set(word.toLowerCase(), trans);
+    }
+
+    // 3. Glosario propio del ítem (prioridad máxima sobre los diccionarios base)
     if (current.glossary && typeof current.glossary === 'object') {
       for (const [term, trans] of Object.entries(current.glossary)) {
-        map.set(term.trim(), String(trans));
-      }
-    }
-
-    // 2. Expresiones entre comillas simples en el enunciado (e.g., 'Ci vediamo stasera!')
-    const quoteMatches = promptStr.matchAll(/'([^']+)'/g);
-    for (const m of quoteMatches) {
-      const phrase = m[1].trim();
-      const phraseClean = normalizeStr(phrase);
-      if (!phraseClean) continue;
-
-      // Buscar traducción por palabras si no está ya en map
-      const alreadyHas = Array.from(map.keys()).some((k) => normalizeStr(k) === phraseClean);
-      if (!alreadyHas) {
-        const words = phraseClean.split(' ');
-        const wordHints = words
-          .map((w) => INLINE_IT_DICT[w] || (current.glossary && current.glossary[w]))
-          .filter(Boolean);
-
-        // Revisar pares de dos palabras como "ci vediamo" o "come va"
-        const twoWordHints: string[] = [];
-        for (let i = 0; i < words.length - 1; i++) {
-          const pair = `${words[i]} ${words[i + 1]}`;
-          if (INLINE_IT_DICT[pair]) twoWordHints.push(`${pair} = ${INLINE_IT_DICT[pair]}`);
-        }
-
-        if (twoWordHints.length > 0 || wordHints.length > 0) {
-          const combined = [...twoWordHints, ...wordHints].join(' · ');
-          map.set(phrase, combined);
-        } else {
-          map.set(phrase, 'Expresión en italiano (toca 🔊 para oírla)');
+        const cleanTerm = term.trim().toLowerCase();
+        const transStr = String(trans);
+        if (!isSpoiler(cleanTerm, transStr)) {
+          map.set(cleanTerm, transStr);
         }
       }
     }
 
-    // 3. Palabras del diccionario base que aparezcan literalmente en el enunciado
-    for (const [term, trans] of Object.entries(INLINE_IT_DICT)) {
-      const regex = new RegExp(`\\b${escapeRegex(term)}\\b`, 'i');
-      if (regex.test(promptStr)) {
-        const alreadyHas = Array.from(map.keys()).some((k) => k.toLowerCase() === term.toLowerCase());
-        if (!alreadyHas) map.set(term, trans);
-      }
-    }
-
-    // Filtrar términos que spoileen literalmente la pregunta ("Aquí 'Prego' significa:")
-    return Array.from(map.entries())
-      .filter(([term, trans]) => {
-        const tLower = term.toLowerCase().trim();
-        const normTrans = normalizeStr(trans);
-        if (
-          promptLower.includes(`'${tLower}' significa`) ||
-          promptLower.includes(`"${tLower}" significa`) ||
-          promptLower.includes(`qué significa '${tLower}'`)
-        ) {
-          return false;
-        }
-        // Si la traducción entera es idéntica a la respuesta, ocultarla hasta responder
-        if (normAns && normTrans === normAns) {
-          return false;
-        }
-        return tLower.length > 1;
-      })
-      .sort((a, b) => b[0].length - a[0].length);
+    return map;
   }, [current, correctAnswerText]);
 
-  const renderAnnotatedPrompt = (promptText: string) => {
-    if (hintEntries.length === 0) return promptText;
+  // Renderiza el fragmento interior de comillas en italiano dividido por palabra o expresión indivisible
+  const renderItalianQuoteChunk = (italianText: string, chunkKey: string) => {
+    const multiwordKeys = Array.from(tokenGlossaryMap.keys())
+      .filter((k) => k.includes(' '))
+      .sort((a, b) => b.length - a.length);
 
-    const pattern = new RegExp(
-      `(${hintEntries.map(([term]) => escapeRegex(term)).join('|')})`,
-      'gi'
-    );
-    const parts = promptText.split(pattern);
+    // Primero partimos por expresiones indivisibles (como "come va" o "ci vediamo"), luego por palabra suelta
+    const segments = multiwordKeys.length > 0
+      ? italianText.split(new RegExp(`(${multiwordKeys.map(escapeRegex).join('|')})`, 'gi'))
+      : [italianText];
 
-    return parts.map((part, i) => {
-      const matchedEntry = hintEntries.find(
-        ([term]) => term.toLowerCase() === part.toLowerCase()
-      );
-      if (!matchedEntry) return <React.Fragment key={i}>{part}</React.Fragment>;
-
-      const [, translation] = matchedEntry;
-      const isSelectedHint = activeHint?.term.toLowerCase() === part.toLowerCase();
-
-     return (
+    const renderPill = (displayToken: string, lookupKey: string, translation: string, key: string) => {
+      const isSelected = activeHint?.term.toLowerCase() === displayToken.toLowerCase();
+      return (
         <span
-          key={i}
+          key={key}
           role="button"
           tabIndex={0}
-          onClick={() =>
-            setActiveHint(
-              isSelectedHint ? null : { term: part, translation }
-            )
-          }
+          onClick={(e) => {
+            e.stopPropagation();
+            setActiveHint(isSelected ? null : { term: displayToken, translation });
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setActiveHint(
-                isSelectedHint ? null : { term: part, translation }
-              );
+              setActiveHint(isSelected ? null : { term: displayToken, translation });
             }
           }}
           style={{
             display: 'inline-block',
-            background: isSelectedHint
-              ? 'rgba(56, 189, 248, 0.28)'
-              : 'rgba(56, 189, 248, 0.13)',
+            background: isSelected ? 'rgba(56, 189, 248, 0.32)' : 'rgba(56, 189, 248, 0.14)',
             color: '#7dd3fc',
             borderBottom: '2px dashed #38bdf8',
             borderRadius: '6px',
-            padding: '0 6px',
+            padding: '0 5px',
             margin: '0 1px',
             cursor: 'pointer',
-            transition: 'all 0.15s ease'
+            fontWeight: 700
           }}
+          data-lookup={lookupKey}
         >
-          {part}
+          {displayToken}
         </span>
       );
+    };
+
+    return segments.map((seg, sIdx) => {
+      if (!seg) return null;
+      const segNorm = seg.trim().toLowerCase();
+
+      // Si es una expresión indivisible de 2+ palabras registrada
+      if (segNorm.includes(' ') && tokenGlossaryMap.has(segNorm)) {
+        return renderPill(seg, segNorm, tokenGlossaryMap.get(segNorm)!, `${chunkKey}_mw_${sIdx}`);
+      }
+
+      // Si no, dividimos palabra por palabra conservando espacios y signos de puntuación
+      const wordParts = seg.split(/([A-Za-zÀ-ÿ']+)/);
+      return wordParts.map((wp, wIdx) => {
+        if (!wp) return null;
+        const cleanWord = wp.replace(/^'+|'+$/g, '').toLowerCase();
+        if (cleanWord.length >= 2 && tokenGlossaryMap.has(cleanWord)) {
+          return renderPill(wp, cleanWord, tokenGlossaryMap.get(cleanWord)!, `${chunkKey}_w_${sIdx}_${wIdx}`);
+        }
+        // Palabras en italiano sin traducción en diccionario también se distinguen sutilmente en color celeste
+        if (/^[A-Za-zÀ-ÿ']{2,}$/.test(wp)) {
+          return (
+            <span key={`${chunkKey}_plain_${sIdx}_${wIdx}`} style={{ color: '#bae6fd' }}>
+              {wp}
+            </span>
+          );
+        }
+        return <React.Fragment key={`${chunkKey}_sep_${sIdx}_${wIdx}`}>{wp}</React.Fragment>;
+      });
     });
   };
+
+  // Analiza el enunciado completo: deja el español intacto y resalta palabra por palabra las citas en italiano ('...')
+  const renderAnnotatedPrompt = (promptText: string) => {
+    const parts = promptText.split(/('[^']+')/g);
+    const promptLower = promptText.toLowerCase();
+
+    return parts.map((part, i) => {
+      if (part.startsWith("'") && part.endsWith("'") && part.length > 2) {
+        const inner = part.slice(1, -1);
+        const innerLower = inner.toLowerCase().trim();
+        // Si la pregunta trata literalmente sobre qué significa esa palabra, la dejamos sin pista para no spoilear
+        if (
+          promptLower.includes(`'${innerLower}' significa`) ||
+          promptLower.includes(`qué significa '${innerLower}'`)
+        ) {
+          return (
+            <span key={i} style={{ color: '#bae6fd' }}>
+              {part}
+            </span>
+          );
+        }
+        return (
+          <React.Fragment key={i}>
+            '{renderItalianQuoteChunk(inner, `q_${i}`)}'
+          </React.Fragment>
+        );
+      }
+      return <React.Fragment key={i}>{part}</React.Fragment>;
+    });
+  };
+
+  const hasAnyInteractiveWord = useMemo(() => {
+    if (!current) return false;
+    const promptStr = String(current.prompt || '');
+    const quotes = Array.from(promptStr.matchAll(/'([^']+)'/g));
+    for (const q of quotes) {
+      const words = normalizeStr(q[1]).split(' ');
+      for (const w of words) {
+        if (tokenGlossaryMap.has(w)) return true;
+      }
+      for (let i = 0; i < words.length - 1; i++) {
+        if (tokenGlossaryMap.has(`${words[i]} ${words[i + 1]}`)) return true;
+      }
+    }
+    return false;
+  }, [current, tokenGlossaryMap]);
 
   const shuffledOptions = useMemo(() => {
     if (!current) return [];
@@ -394,7 +482,6 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       setXpEarned((x) => x + gained);
     } else {
       setCombo(0);
-      // Reencolar la pregunta fallada al final de la sesión para volverla a preguntar hasta acertarla
       setQueue((prev) => [...prev, { ...current, _isRetry: true }]);
     }
   };
@@ -469,7 +556,6 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     );
   }
 
-  // Progreso basado en cuántas preguntas únicas ya se respondieron bien
   const solvedCount = Math.max(0, idx + (selected !== null && isCorrect ? 1 : 0) - (queue.length - initialTotal));
   const progressPct = Math.min(100, Math.round((solvedCount / Math.max(1, initialTotal)) * 100));
   const usedBankIndices = new Set(builtTokens.map((b) => b.bankIdx));
@@ -582,7 +668,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 
         <div className="quiz-prompt">{renderAnnotatedPrompt(String(current.prompt || ''))}</div>
 
-        {hintEntries.length > 0 && (
+        {hasAnyInteractiveWord && (
           <div style={{ marginTop: '8px' }}>
             {activeHint ? (
               <div
@@ -593,8 +679,8 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
                   gap: '6px',
                   padding: '6px 10px',
                   borderRadius: '8px',
-                  background: 'rgba(59, 130, 246, 0.14)',
-                  border: '1px dashed var(--accent)',
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  border: '1px dashed #38bdf8',
                   fontSize: '0.84rem',
                   cursor: 'pointer'
                 }}
@@ -604,7 +690,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
               </div>
             ) : (
               <div className="muted" style={{ fontSize: '0.76rem' }}>
-                💡 Toca las palabras subrayadas con rayas para ver su traducción
+                💡 Toca las palabras resaltadas en azul para ver su traducción
               </div>
             )}
           </div>
