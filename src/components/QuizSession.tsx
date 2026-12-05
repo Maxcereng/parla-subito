@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { ITEMS_BANK, GRAMMAR_MODULES, READINGS_BANK } from '../data/data.js';
 import { AppState, getDueItems } from '../engine/state';
 import { speakItalian } from '../engine/tts';
+import { VOCAB_BANK } from '../data/vocab';
 
 export interface QuizConfig {
   mode: string;
@@ -9,6 +10,7 @@ export interface QuizConfig {
   subId?: string;
   grammarId?: string;
   readingId?: string;
+  topic?: string;
 }
 
 interface QuizSessionProps {
@@ -179,6 +181,34 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       const list = ITEMS_BANK.filter((it: any) => it.isVulgar || it.topic === 'parolacce');
       const fallback = list.length > 0 ? list : shuffle(ITEMS_BANK).slice(0, 10);
       return { initialItems: shuffle(fallback).slice(0, 10), readingContext: null };
+    }
+    if (config.mode === 'vocab') {
+      const pool = config.topic
+        ? VOCAB_BANK.filter((v) => v.category === config.topic)
+        : VOCAB_BANK;
+      const chosen = shuffle(pool).slice(0, 10);
+      const allMeanings = VOCAB_BANK.map((v) => v.es);
+
+      const generated = chosen.map((entry) => {
+        const itLabel =
+          entry.kind === 'verb'
+            ? entry.infinitive
+            : entry.kind === 'noun'
+              ? `${entry.article}${entry.article.endsWith("'") ? '' : ' '}${entry.it}`
+              : entry.it;
+        const distractors = shuffle(allMeanings.filter((m) => m !== entry.es)).slice(0, 3);
+        return {
+          id: entry.id,
+          topic: entry.category,
+          type: 'mcq',
+          prompt: `¿Qué significa '${itLabel}' en español?`,
+          speak: itLabel,
+          options: shuffle([entry.es, ...distractors]),
+          answer: entry.es,
+          note: `Ejemplo: "${entry.exampleIt}" (${entry.exampleEs})`
+        };
+      });
+      return { initialItems: generated, readingContext: null };
     }
     return { initialItems: shuffle(ITEMS_BANK).slice(0, 10), readingContext: null };
   }, [config, state]);

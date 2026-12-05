@@ -468,7 +468,7 @@ h2 { font-size: 1.1rem; }
   background: var(--surface);
   border-top: 1.5px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   z-index: 30;
 }
 
@@ -524,7 +524,7 @@ input[type="text"], select {
 /* Parche visual v12: ocultar barra en quiz + botón Ascolta limpio */
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   align-items: center;
 }
 

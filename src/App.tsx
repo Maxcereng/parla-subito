@@ -20,11 +20,12 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Topbar } from './components/Topbar';
 import { HomeMap } from './components/HomeMap';
 import { ModesView } from './components/ModesView';
+import { VocabView } from './components/VocabView';
 import { StudioView } from './components/StudioView';
 import { ProfileView } from './components/ProfileView';
 import { QuizSession, QuizConfig } from './components/QuizSession';
 
-type TabView = 'home' | 'modes' | 'studio' | 'profile';
+type TabView = 'home' | 'modes' | 'vocab' | 'studio' | 'profile';
 
 export default function App() {
   const [appState, setAppState] = useState<AppState>(() => {
@@ -186,6 +187,12 @@ export default function App() {
               </ErrorBoundary>
             )}
 
+            {activeTab === 'vocab' && (
+              <ErrorBoundary title="el Vocabulario">
+                <VocabView state={appState} onStartQuiz={(cfg) => setActiveQuiz(cfg)} />
+              </ErrorBoundary>
+            )}
+
             {activeTab === 'studio' && (
               <ErrorBoundary title="Studio y Gramática">
                 <StudioView
@@ -239,6 +246,13 @@ export default function App() {
             onClick={() => setActiveTab('modes')}
           >
             <span className="nav-icon">⚡</span>Modi
+          </button>
+          <button
+            type="button"
+            className={`nav-btn ${activeTab === 'vocab' ? 'active' : ''}`}
+            onClick={() => setActiveTab('vocab')}
+          >
+            <span className="nav-icon">📖</span>Vocab
           </button>
           <button
             type="button"
