@@ -301,7 +301,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       const [, translation] = matchedEntry;
       const isSelectedHint = activeHint?.term.toLowerCase() === part.toLowerCase();
 
-      return (
+     return (
         <span
           key={i}
           role="button"
@@ -320,10 +320,17 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
             }
           }}
           style={{
-            borderBottom: '2px dashed var(--accent)',
-            paddingBottom: '2px',
+            display: 'inline-block',
+            background: isSelectedHint
+              ? 'rgba(56, 189, 248, 0.28)'
+              : 'rgba(56, 189, 248, 0.13)',
+            color: '#7dd3fc',
+            borderBottom: '2px dashed #38bdf8',
+            borderRadius: '6px',
+            padding: '0 6px',
+            margin: '0 1px',
             cursor: 'pointer',
-            color: isSelectedHint ? 'var(--accent)' : 'inherit'
+            transition: 'all 0.15s ease'
           }}
         >
           {part}
