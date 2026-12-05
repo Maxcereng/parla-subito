@@ -45,6 +45,35 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Diccionario de respaldo para palabras frecuentes en enunciados cuando no vienen explícitas en `glossary`
+const INLINE_IT_DICT: Record<string, string> = {
+  ciao: 'hola / adiós',
+  bello: 'amigo / guapo (coloquial)',
+  'come va': '¿cómo va? / ¿qué tal?',
+  'ci vediamo': 'nos vemos',
+  stasera: 'esta noche',
+  domani: 'mañana',
+  oggi: 'hoy',
+  prego: 'adelante / de nada / por favor',
+  dimmi: 'dime',
+  scusa: 'disculpa (tú)',
+  mi: 'me / a mí',
+  scusi: 'disculpe (usted)',
+  grazie: 'gracias',
+  mille: 'mil',
+  figurati: 'de nada / ni lo menciones',
+  allora: 'entonces / bueno',
+  dai: 'dale / venga / vamos',
+  raga: 'chavos / amigos',
+  ragazzi: 'chicos / amigos',
+  conto: 'cuenta',
+  subito: 'enseguida / ahora mismo',
+  certo: 'claro / por supuesto',
+  magari: 'ojalá / tal vez / con gusto',
+  boh: 'no sé / ni idea',
+  vabbè: 'bueno / está bien'
+};
+
 export const QuizSession: React.FC<QuizSessionProps> = ({
   state,
   config,
@@ -53,25 +82,25 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 }) => {
   const ttsRate = state.profile.settings.ttsRate || 0.9;
 
-  const { items, readingContext } = useMemo(() => {
+  const { initialItems, readingContext } = useMemo(() => {
     if (config.mode === 'sublevel' && config.weekId && config.subId) {
       const list = ITEMS_BANK.filter(
         (it: any) => it.week === config.weekId && it.subLevel === config.subId
       );
-      return { items: list.slice(0, 10), readingContext: null };
+      return { initialItems: list.slice(0, 10), readingContext: null };
     }
     if (config.mode === 'grammar' && config.grammarId) {
       const mod = GRAMMAR_MODULES.find((m: any) => m.id === config.grammarId);
-      return { items: mod ? mod.drills : [], readingContext: null };
+      return { initialItems: mod ? mod.drills : [], readingContext: null };
     }
     if (config.mode === 'reading' && config.readingId) {
       const r: any = READINGS_BANK.find((rd: any) => rd.id === config.readingId);
-      return { items: r ? r.questions : [], readingContext: r || null };
+      return { initialItems: r ? r.questions : [], readingContext: r || null };
     }
     if (config.mode === 'srs') {
       const due = getDueItems(state);
       const pool = due.length > 0 ? due : shuffle(ITEMS_BANK).slice(0, 10);
-      return { items: pool.slice(0, 10), readingContext: null };
+      return { initialItems: pool.slice(0, 10), readingContext: null };
     }
     if (config.mode === 'real_errors') {
       const realItems = state.realErrors.map((err) => ({
@@ -84,24 +113,32 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
         answer: err.meaningEs,
         note: `Frase guardada en contexto: ${err.context}`
       }));
-      return { items: shuffle(realItems).slice(0, 10), readingContext: null };
+      return { initialItems: shuffle(realItems).slice(0, 10), readingContext: null };
     }
     if (config.mode === 'cancha') {
       const list = ITEMS_BANK.filter((it: any) => it.topic === 'futbol');
-      return { items: shuffle(list).slice(0, 10), readingContext: null };
+      return { initialItems: shuffle(list).slice(0, 10), readingContext: null };
     }
     if (config.mode === 'noche') {
       const list = ITEMS_BANK.filter((it: any) => ['fiesta', 'noche', 'bar'].includes(it.topic));
-      return { items: shuffle(list).slice(0, 10), readingContext: null };
+      return { initialItems: shuffle(list).slice(0, 10), readingContext: null };
     }
     if (config.mode === 'parolacce') {
       const list = ITEMS_BANK.filter((it: any) => it.isVulgar || it.topic === 'parolacce');
       const fallback = list.length > 0 ? list : shuffle(ITEMS_BANK).slice(0, 10);
-      return { items: shuffle(fallback).slice(0, 10), readingContext: null };
+      return { initialItems: shuffle(fallback).slice(0, 10), readingContext: null };
     }
-    return { items: shuffle(ITEMS_BANK).slice(0, 10), readingContext: null };
+    return { initialItems: shuffle(ITEMS_BANK).slice(0, 10), readingContext: null };
   }, [config, state]);
 
+  // Cola dinámica: empieza con las 10 preguntas iniciales y reencola al final las que se respondan mal
+  const [queue, setQueue] = useState<any[]>(() =>
+    initialItems.map((it: any, i: number) => ({
+      ...it,
+      _sessionKey: it.id || `q_${i}`,
+      _isRetry: false
+    }))
+  );
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -110,11 +147,13 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   const [combo, setCombo] = useState(0);
   const [xpEarned, setXpEarned] = useState(0);
   const [firstTryCorrect, setFirstTryCorrect] = useState(0);
+  const [attemptedKeys, setAttemptedKeys] = useState<Set<string>>(() => new Set());
   const [results, setResults] = useState<{ itemId: string; isCorrect: boolean; topic?: string }[]>([]);
   const [finished, setFinished] = useState(false);
   const [activeHint, setActiveHint] = useState<{ term: string; translation: string } | null>(null);
 
-  const current: any = items && items.length > 0 ? items[idx] : null;
+  const initialTotal = initialItems.length;
+  const current: any = queue && queue.length > 0 ? queue[idx] : null;
   const isBuilder = Boolean(current && (current.type === 'builder' || Array.isArray(current.tokens)));
 
   const correctAnswerText = useMemo(() => {
@@ -140,7 +179,6 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     );
   }, [current]);
 
-  // Detecta si `speak` / `phonetic` contienen la respuesta correcta en italiano (e.g. "Tutto a posto, tu?")
   const doesSpeakRevealAnswer = useMemo(() => {
     if (!current || isListeningChallenge) return false;
     const normSpeak = normalizeStr(String(current.speak || ''));
@@ -156,35 +194,88 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     return false;
   }, [current, correctAnswerText, isListeningChallenge]);
 
-  // Frase en italiano que aparece entre comillas en el enunciado (si existe, para poder escucharla sin spoilear la respuesta)
   const quotedPromptItalian = useMemo(() => {
     if (!current) return null;
     const match = String(current.prompt || '').match(/'([^']+)'/);
     return match ? match[1] : null;
   }, [current]);
 
-  // Reproduce el audio automáticamente al llegar a un ejercicio de escucha pura
   useEffect(() => {
     if (current && isListeningChallenge && current.speak && selected === null && !finished) {
       speakItalian(current.speak, ttsRate);
     }
   }, [idx, current, isListeningChallenge, selected, finished, ttsRate]);
 
-  // Diccionario seguro de vocablos subrayables en el enunciado (excluye el término si el ejercicio pregunta justo qué significa ese término)
-  const safeGlossaryEntries = useMemo(() => {
-    if (!current || !current.glossary || typeof current.glossary !== 'object') return [];
-    const promptLower = String(current.prompt || '').toLowerCase();
+  // Construye las pistas de vocabulario en italiano del enunciado (de `glossary`, diccionario base y frases entre comillas)
+  const hintEntries = useMemo(() => {
+    if (!current) return [];
+    const promptStr = String(current.prompt || '');
+    const promptLower = promptStr.toLowerCase();
     const normAns = normalizeStr(correctAnswerText);
 
-    return Object.entries(current.glossary)
-      .filter(([term, translation]) => {
+    const map = new Map<string, string>();
+
+    // 1. Entradas explícitas del glosario del ítem
+    if (current.glossary && typeof current.glossary === 'object') {
+      for (const [term, trans] of Object.entries(current.glossary)) {
+        map.set(term.trim(), String(trans));
+      }
+    }
+
+    // 2. Expresiones entre comillas simples en el enunciado (e.g., 'Ci vediamo stasera!')
+    const quoteMatches = promptStr.matchAll(/'([^']+)'/g);
+    for (const m of quoteMatches) {
+      const phrase = m[1].trim();
+      const phraseClean = normalizeStr(phrase);
+      if (!phraseClean) continue;
+
+      // Buscar traducción por palabras si no está ya en map
+      const alreadyHas = Array.from(map.keys()).some((k) => normalizeStr(k) === phraseClean);
+      if (!alreadyHas) {
+        const words = phraseClean.split(' ');
+        const wordHints = words
+          .map((w) => INLINE_IT_DICT[w] || (current.glossary && current.glossary[w]))
+          .filter(Boolean);
+
+        // Revisar pares de dos palabras como "ci vediamo" o "come va"
+        const twoWordHints: string[] = [];
+        for (let i = 0; i < words.length - 1; i++) {
+          const pair = `${words[i]} ${words[i + 1]}`;
+          if (INLINE_IT_DICT[pair]) twoWordHints.push(`${pair} = ${INLINE_IT_DICT[pair]}`);
+        }
+
+        if (twoWordHints.length > 0 || wordHints.length > 0) {
+          const combined = [...twoWordHints, ...wordHints].join(' · ');
+          map.set(phrase, combined);
+        } else {
+          map.set(phrase, 'Expresión en italiano (toca 🔊 para oírla)');
+        }
+      }
+    }
+
+    // 3. Palabras del diccionario base que aparezcan literalmente en el enunciado
+    for (const [term, trans] of Object.entries(INLINE_IT_DICT)) {
+      const regex = new RegExp(`\\b${escapeRegex(term)}\\b`, 'i');
+      if (regex.test(promptStr)) {
+        const alreadyHas = Array.from(map.keys()).some((k) => k.toLowerCase() === term.toLowerCase());
+        if (!alreadyHas) map.set(term, trans);
+      }
+    }
+
+    // Filtrar términos que spoileen literalmente la pregunta ("Aquí 'Prego' significa:")
+    return Array.from(map.entries())
+      .filter(([term, trans]) => {
         const tLower = term.toLowerCase().trim();
-        const normTrans = normalizeStr(String(translation));
-        // Evitar spoilear si la pregunta dice: "Aquí 'Prego' significa:" o si la traducción es la respuesta misma
-        if (promptLower.includes(`'${tLower}' significa`) || promptLower.includes(`"${tLower}" significa`)) {
+        const normTrans = normalizeStr(trans);
+        if (
+          promptLower.includes(`'${tLower}' significa`) ||
+          promptLower.includes(`"${tLower}" significa`) ||
+          promptLower.includes(`qué significa '${tLower}'`)
+        ) {
           return false;
         }
-        if (normAns && (normTrans === normAns || normAns.includes(normTrans))) {
+        // Si la traducción entera es idéntica a la respuesta, ocultarla hasta responder
+        if (normAns && normTrans === normAns) {
           return false;
         }
         return tLower.length > 1;
@@ -192,18 +283,17 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       .sort((a, b) => b[0].length - a[0].length);
   }, [current, correctAnswerText]);
 
-  // Renderiza el prompt con subrayado punteado en los vocablos del glosario del ejercicio
   const renderAnnotatedPrompt = (promptText: string) => {
-    if (safeGlossaryEntries.length === 0) return promptText;
+    if (hintEntries.length === 0) return promptText;
 
     const pattern = new RegExp(
-      `(${safeGlossaryEntries.map(([term]) => escapeRegex(term)).join('|')})`,
+      `(${hintEntries.map(([term]) => escapeRegex(term)).join('|')})`,
       'gi'
     );
     const parts = promptText.split(pattern);
 
     return parts.map((part, i) => {
-      const matchedEntry = safeGlossaryEntries.find(
+      const matchedEntry = hintEntries.find(
         ([term]) => term.toLowerCase() === part.toLowerCase()
       );
       if (!matchedEntry) return <React.Fragment key={i}>{part}</React.Fragment>;
@@ -218,24 +308,22 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
           tabIndex={0}
           onClick={() =>
             setActiveHint(
-              isSelectedHint ? null : { term: part, translation: String(translation) }
+              isSelectedHint ? null : { term: part, translation }
             )
           }
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               setActiveHint(
-                isSelectedHint ? null : { term: part, translation: String(translation) }
+                isSelectedHint ? null : { term: part, translation }
               );
             }
           }}
-          title={`Toca para ver traducción: ${String(translation)}`}
           style={{
             borderBottom: '2px dashed var(--accent)',
-            paddingBottom: '1px',
+            paddingBottom: '2px',
             cursor: 'pointer',
-            color: isSelectedHint ? 'var(--accent)' : 'inherit',
-            transition: 'color 0.15s ease'
+            color: isSelectedHint ? 'var(--accent)' : 'inherit'
           }}
         >
           {part}
@@ -256,7 +344,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     return shuffle(opts);
   }, [current, correctAnswerText, isBuilder]);
 
-  if (!items || items.length === 0 || !current) {
+  if (!initialItems || initialItems.length === 0 || !current) {
     return (
       <section className="view active">
         <div className="card">
@@ -278,21 +366,30 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       speakItalian(current.speak, ttsRate);
     }
 
-    const mult = combo >= 4 ? 2 : combo >= 2 ? 1.5 : 1;
-    const gained = ok ? Math.round(10 * mult) : 0;
+    const itemKey: string = current._sessionKey;
+    const isFirstAttempt = !attemptedKeys.has(itemKey);
 
-    if (ok) {
-      setCombo((c) => c + 1);
-      setXpEarned((x) => x + gained);
-      setFirstTryCorrect((f) => f + 1);
-    } else {
-      setCombo(0);
+    if (isFirstAttempt) {
+      setAttemptedKeys((prev) => new Set(prev).add(itemKey));
+      setResults((prev) => [
+        ...prev,
+        { itemId: current.id || `${config.readingId || config.mode}_${idx}`, isCorrect: ok, topic: current.topic }
+      ]);
+      if (ok) {
+        setFirstTryCorrect((f) => f + 1);
+      }
     }
 
-    setResults((prev) => [
-      ...prev,
-      { itemId: current.id || `${config.readingId || config.mode}_${idx}`, isCorrect: ok, topic: current.topic }
-    ]);
+    if (ok) {
+      const mult = combo >= 4 ? 2 : combo >= 2 ? 1.5 : 1;
+      const gained = isFirstAttempt ? Math.round(10 * mult) : 5;
+      setCombo((c) => c + 1);
+      setXpEarned((x) => x + gained);
+    } else {
+      setCombo(0);
+      // Reencolar la pregunta fallada al final de la sesión para volverla a preguntar hasta acertarla
+      setQueue((prev) => [...prev, { ...current, _isRetry: true }]);
+    }
   };
 
   const handleSelectOption = (opt: string) => {
@@ -312,7 +409,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   };
 
   const handleNext = () => {
-    if (idx + 1 < items.length) {
+    if (idx + 1 < queue.length) {
       setIdx((i) => i + 1);
       setSelected(null);
       setSelectedIdx(null);
@@ -323,7 +420,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       setFinished(true);
       onCompleteSession({
         config,
-        total: items.length,
+        total: initialTotal,
         firstTryCorrect,
         xpEarned,
         results
@@ -332,7 +429,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   };
 
   if (finished) {
-    const scorePct = Math.round((firstTryCorrect / items.length) * 100);
+    const scorePct = Math.round((firstTryCorrect / Math.max(1, initialTotal)) * 100);
     const passed = scorePct >= 80;
 
     return (
@@ -344,13 +441,13 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
             {config.mode === 'sublevel'
               ? passed
                 ? 'Sub-nivel desbloqueado. ¡Buen trabajo!'
-                : 'Necesitas al menos 80% para desbloquear el siguiente nivel.'
+                : 'Necesitas al menos 80% al primer intento para desbloquear el siguiente nivel.'
               : 'Progreso guardado en tu historial.'}
           </p>
           <div className="stats-grid" style={{ marginTop: '14px' }}>
             <div className="stat-box">
               <div className="stat-val">{scorePct}%</div>
-              <div className="muted">Precisione</div>
+              <div className="muted">Precisione (1er intento)</div>
             </div>
             <div className="stat-box">
               <div className="stat-val">+{xpEarned} XP</div>
@@ -365,7 +462,9 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     );
   }
 
-  const progressPct = Math.round(((idx + (selected ? 1 : 0)) / items.length) * 100);
+  // Progreso basado en cuántas preguntas únicas ya se respondieron bien
+  const solvedCount = Math.max(0, idx + (selected !== null && isCorrect ? 1 : 0) - (queue.length - initialTotal));
+  const progressPct = Math.min(100, Math.round((solvedCount / Math.max(1, initialTotal)) * 100));
   const usedBankIndices = new Set(builtTokens.map((b) => b.bankIdx));
 
   const specificOptionNote =
@@ -376,9 +475,9 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     ? readingContext.messages || readingContext.lines || []
     : [];
 
-  // ¿Qué texto puede reproducir el botón Ascolta antes de responder sin hacer spoiler?
   const preAnswerSpeakText = doesSpeakRevealAnswer ? quotedPromptItalian : current.speak;
   const hidePhoneticBeforeAnswer = selected === null && (isListeningChallenge || doesSpeakRevealAnswer);
+  const pendingRetries = queue.length - idx - 1;
 
   return (
     <section className="view active">
@@ -390,7 +489,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
         <span className="muted">
-          {idx + 1}/{items.length}
+          {Math.min(idx + 1, queue.length)}/{queue.length}
         </span>
       </div>
 
@@ -469,14 +568,15 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
           {current.week && <span className="week-tag">{current.week} · {current.subLevel || ''}</span>}
           {current.topic && <span className="week-tag">{current.topic}</span>}
+          {current._isRetry && <span className="week-tag" style={{ color: '#f59e0b' }}>🔁 Repaso de error</span>}
           {isListeningChallenge && <span className="week-tag">🎧 Ascolto</span>}
           {combo >= 2 && <span className="week-tag">🔥 Combo x{combo >= 4 ? '2' : '1.5'}</span>}
         </div>
 
         <div className="quiz-prompt">{renderAnnotatedPrompt(String(current.prompt || ''))}</div>
 
-        {safeGlossaryEntries.length > 0 && (
-          <div style={{ marginTop: '6px' }}>
+        {hintEntries.length > 0 && (
+          <div style={{ marginTop: '8px' }}>
             {activeHint ? (
               <div
                 onClick={() => setActiveHint(null)}
@@ -484,11 +584,11 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
-                  padding: '5px 10px',
+                  padding: '6px 10px',
                   borderRadius: '8px',
                   background: 'rgba(59, 130, 246, 0.14)',
                   border: '1px dashed var(--accent)',
-                  fontSize: '0.82rem',
+                  fontSize: '0.84rem',
                   cursor: 'pointer'
                 }}
               >
@@ -496,14 +596,13 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
                 <span className="muted" style={{ fontSize: '0.72rem' }}>✕</span>
               </div>
             ) : (
-              <div className="muted" style={{ fontSize: '0.75rem' }}>
+              <div className="muted" style={{ fontSize: '0.76rem' }}>
                 💡 Toca las palabras subrayadas con rayas para ver su traducción
               </div>
             )}
           </div>
         )}
 
-        {/* En modo escucha pura ocultamos la fonética hasta que el usuario responda */}
         {isListeningChallenge && selected === null ? (
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: '12px 0' }}>
             {current.speak && (
@@ -640,7 +739,14 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       {selected !== null && (
         <>
           <div className={`feedback-box ${isCorrect ? 'correct' : 'wrong'}`} style={{ display: 'block' }}>
-            <div className="feedback-title">{isCorrect ? '✅ ¡Esatto!' : `❌ Risposta: ${correctAnswerText}`}</div>
+            <div className="feedback-title">
+              {isCorrect ? '✅ ¡Esatto!' : `❌ Risposta: ${correctAnswerText}`}
+            </div>
+            {!isCorrect && (
+              <div style={{ fontSize: '0.82rem', color: '#f59e0b', marginTop: '4px', fontWeight: 600 }}>
+                🔁 Esta pregunta volverá a aparecer al final de la sesión para practicarla de nuevo.
+              </div>
+            )}
             {current.speak && (
               <div style={{ fontSize: '0.88rem', marginTop: '4px', fontWeight: 600 }}>
                 🗣️ “{current.speak}” {current.phonetic ? `(${current.phonetic})` : ''}
@@ -649,7 +755,9 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
             {feedbackDetail && <div className="feedback-note">{feedbackDetail}</div>}
           </div>
           <button className="btn btn-primary" type="button" style={{ marginTop: '12px' }} onClick={handleNext}>
-            {idx + 1 < items.length ? 'Continua →' : 'Vedi risultati 🏆'}
+            {idx + 1 < queue.length
+              ? `Continua (${pendingRetries} restante${pendingRetries === 1 ? '' : 's'}) →`
+              : 'Vedi risultati 🏆'}
           </button>
         </>
       )}
