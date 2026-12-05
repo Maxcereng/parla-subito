@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { ITEMS_BANK, GRAMMAR_MODULES, READINGS_BANK } from '../data/data.js';
 import { AppState, getDueItems } from '../engine/state';
 import { speakItalian } from '../engine/tts';
@@ -61,8 +61,8 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       return { items: mod ? mod.drills : [], readingContext: null };
     }
     if (config.mode === 'reading' && config.readingId) {
-      const r = READINGS_BANK.find((rd: any) => rd.id === config.readingId);
-      return { items: r ? r.questions : [], readingContext: r };
+      const r: any = READINGS_BANK.find((rd: any) => rd.id === config.readingId);
+      return { items: r ? r.questions : [], readingContext: r || null };
     }
     if (config.mode === 'srs') {
       const due = getDueItems(state);
@@ -100,6 +100,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [builtTokens, setBuiltTokens] = useState<{ token: string; bankIdx: number }[]>([]);
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
   const [combo, setCombo] = useState(0);
@@ -110,6 +111,26 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 
   const current: any = items && items.length > 0 ? items[idx] : null;
   const isBuilder = Boolean(current && (current.type === 'builder' || Array.isArray(current.tokens)));
+
+  // Detecta si el ejercicio es de escucha pura para evitar spoilers antes de responder
+  const isListeningChallenge = useMemo(() => {
+    if (!current) return false;
+    const promptStr = String(current.prompt || '');
+    return (
+      current.type === 'audio' ||
+      current.skill === 'escucha' ||
+      current.skill === 'listening' ||
+      promptStr.includes('👂') ||
+      /^escucha\b/i.test(promptStr.trim())
+    );
+  }, [current]);
+
+  // Reproduce el audio automáticamente al llegar a un ejercicio de escucha pura
+  useEffect(() => {
+    if (current && isListeningChallenge && current.speak && selected === null && !finished) {
+      speakItalian(current.speak, ttsRate);
+    }
+  }, [idx, current, isListeningChallenge, selected, finished, ttsRate]);
 
   const correctAnswerText = useMemo(() => {
     if (!current) return '';
@@ -147,8 +168,9 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     );
   }
 
-  const registerOutcome = (userAnswer: string, ok: boolean) => {
+  const registerOutcome = (userAnswer: string, ok: boolean, originalOptIdx: number | null = null) => {
     setSelected(userAnswer);
+    setSelectedIdx(originalOptIdx);
     setIsCorrect(ok);
 
     if (current.speak) {
@@ -166,26 +188,33 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       setCombo(0);
     }
 
-    setResults((prev) => [...prev, { itemId: current.id, isCorrect: ok, topic: current.topic }]);
+    setResults((prev) => [
+      ...prev,
+      { itemId: current.id || `${config.readingId || config.mode}_${idx}`, isCorrect: ok, topic: current.topic }
+    ]);
   };
 
   const handleSelectOption = (opt: string) => {
     if (selected !== null) return;
     const ok = normalizeStr(opt) === normalizeStr(correctAnswerText);
-    registerOutcome(opt, ok);
+    const origIdx = Array.isArray(current.options)
+      ? current.options.findIndex((o: string) => normalizeStr(String(o)) === normalizeStr(opt))
+      : null;
+    registerOutcome(opt, ok, origIdx !== null && origIdx >= 0 ? origIdx : null);
   };
 
   const handleCheckBuilder = () => {
     if (selected !== null || builtTokens.length === 0) return;
     const builtStr = builtTokens.map((b) => b.token).join(' ');
     const ok = normalizeStr(builtStr) === normalizeStr(correctAnswerText);
-    registerOutcome(builtStr, ok);
+    registerOutcome(builtStr, ok, null);
   };
 
   const handleNext = () => {
     if (idx + 1 < items.length) {
       setIdx((i) => i + 1);
       setSelected(null);
+      setSelectedIdx(null);
       setBuiltTokens([]);
       setIsCorrect(null);
     } else {
@@ -237,6 +266,16 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   const progressPct = Math.round(((idx + (selected ? 1 : 0)) / items.length) * 100);
   const usedBankIndices = new Set(builtTokens.map((b) => b.bankIdx));
 
+  // Nota de retroalimentación específica de la opción elegida (si existe en optionNotes) o nota general
+  const specificOptionNote =
+    selectedIdx !== null && Array.isArray(current.optionNotes) ? current.optionNotes[selectedIdx] : null;
+  const feedbackDetail = specificOptionNote || current.note;
+
+  // Historias / Lecturas: soporta messages (chat/crónica) o lines
+  const storyMessages = readingContext
+    ? readingContext.messages || readingContext.lines || []
+    : [];
+
   return (
     <section className="view active">
       <div className="quiz-header">
@@ -253,20 +292,72 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 
       {readingContext && (
         <div className="card" style={{ marginBottom: '12px', background: 'var(--bg)' }}>
-          <span className="week-tag">{readingContext.tag}</span>
-          <h3 style={{ margin: '6px 0' }}>{readingContext.title}</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.9rem' }}>
-            {(readingContext.lines || []).map((line: any, i: number) => (
-              <div
-                key={i}
-                style={{ padding: '6px 8px', borderRadius: '8px', background: 'var(--card)', cursor: 'pointer' }}
-                onClick={() => speakItalian(line.it, ttsRate)}
-              >
-                <strong>{line.speaker}:</strong> {line.it} 🔊
-                <div className="muted" style={{ fontSize: '0.8rem' }}>{line.es}</div>
-              </div>
-            ))}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span className="week-tag">{readingContext.tag}</span>
+            <span className="muted" style={{ fontSize: '0.75rem' }}>Toca un mensaje para oírlo 🔊</span>
           </div>
+          <h3 style={{ margin: '8px 0 10px' }}>{readingContext.title}</h3>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              maxHeight: '280px',
+              overflowY: 'auto',
+              paddingRight: '4px'
+            }}
+          >
+            {storyMessages.map((msg: any, i: number) => {
+              const textIt = msg.text || msg.it || '';
+              const sender = msg.sender || msg.speaker || '';
+              const isRight = msg.side === 'right';
+              return (
+                <div
+                  key={i}
+                  onClick={() => speakItalian(textIt, ttsRate)}
+                  style={{
+                    alignSelf: isRight ? 'flex-end' : 'flex-start',
+                    maxWidth: '90%',
+                    padding: '8px 12px',
+                    borderRadius: '12px',
+                    background: isRight ? 'rgba(59, 130, 246, 0.16)' : 'var(--card)',
+                    border: '1px solid var(--border)',
+                    cursor: 'pointer',
+                    fontSize: '0.9rem',
+                    lineHeight: 1.4
+                  }}
+                >
+                  {sender && (
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent)', marginBottom: '2px' }}>
+                      {sender} 🔊
+                    </div>
+                  )}
+                  <div>{textIt}</div>
+                  {msg.es && (
+                    <div className="muted" style={{ fontSize: '0.8rem', marginTop: '3px' }}>
+                      {msg.es}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {readingContext.glossary && Object.keys(readingContext.glossary).length > 0 && (
+            <details style={{ marginTop: '10px', fontSize: '0.82rem' }}>
+              <summary style={{ cursor: 'pointer', color: 'var(--accent)', fontWeight: 600 }}>
+                📖 Glosario de la historia ({Object.keys(readingContext.glossary).length} palabras)
+              </summary>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                {Object.entries(readingContext.glossary).map(([term, def]) => (
+                  <span key={term} className="stat-pill" style={{ fontSize: '0.78rem' }}>
+                    <strong>{term}:</strong>&nbsp;{String(def)}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
       )}
 
@@ -274,23 +365,50 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
           {current.week && <span className="week-tag">{current.week} · {current.subLevel || ''}</span>}
           {current.topic && <span className="week-tag">{current.topic}</span>}
+          {isListeningChallenge && <span className="week-tag">🎧 Ascolto</span>}
           {combo >= 2 && <span className="week-tag">🔥 Combo x{combo >= 4 ? '2' : '1.5'}</span>}
         </div>
 
         <div className="quiz-prompt">{current.prompt}</div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', margin: '8px 0' }}>
-          {current.phonetic ? <div className="phonetic" style={{ margin: 0 }}>{current.phonetic}</div> : <span />}
-          {current.speak && (
-            <button
-              className="speak-btn"
-              type="button"
-              onClick={() => speakItalian(current.speak, ttsRate)}
-            >
-              🔊 Ascolta
-            </button>
-          )}
-        </div>
+        {/* En modo escucha pura ocultamos la fonética hasta que el usuario responda para no hacer spoiler */}
+        {isListeningChallenge && selected === null ? (
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: '12px 0' }}>
+            {current.speak && (
+              <>
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  style={{ width: 'auto', padding: '10px 18px' }}
+                  onClick={() => speakItalian(current.speak, ttsRate)}
+                >
+                  🔊 Ascolta l'audio
+                </button>
+                <button
+                  className="stat-pill"
+                  type="button"
+                  onClick={() => speakItalian(current.speak, 0.65)}
+                  title="Escuchar más despacio"
+                >
+                  🐢 Lento
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', margin: '8px 0' }}>
+            {current.phonetic ? <div className="phonetic" style={{ margin: 0 }}>{current.phonetic}</div> : <span />}
+            {current.speak && (
+              <button
+                className="speak-btn"
+                type="button"
+                onClick={() => speakItalian(current.speak, ttsRate)}
+              >
+                🔊 Ascolta
+              </button>
+            )}
+          </div>
+        )}
 
         {isBuilder ? (
           <div>
@@ -387,7 +505,12 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
         <>
           <div className={`feedback-box ${isCorrect ? 'correct' : 'wrong'}`} style={{ display: 'block' }}>
             <div className="feedback-title">{isCorrect ? '✅ ¡Esatto!' : `❌ Risposta: ${correctAnswerText}`}</div>
-            {current.note && <div className="feedback-note">{current.note}</div>}
+            {isListeningChallenge && current.speak && (
+              <div style={{ fontSize: '0.88rem', marginTop: '4px', fontWeight: 600 }}>
+                🗣️ Audio: “{current.speak}”
+              </div>
+            )}
+            {feedbackDetail && <div className="feedback-note">{feedbackDetail}</div>}
           </div>
           <button className="btn btn-primary" type="button" style={{ marginTop: '12px' }} onClick={handleNext}>
             {idx + 1 < items.length ? 'Continua →' : 'Vedi risultati 🏆'}
