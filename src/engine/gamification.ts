@@ -1,5 +1,7 @@
 import { ITEMS_BANK } from '../data/data.js';
 import { AppState, getTodayStr, QuestItem } from './state';
+import { VOCAB_BANK } from '../data/vocab';
+import { FALSE_FRIENDS_BANK } from '../data/falseFriends';
 
 const HEART_REGEN_MS = 30 * 60 * 1000;
 
@@ -189,7 +191,20 @@ export function getStatsSummary(state: AppState) {
   const weakList = weakEntries.map(([id, misses]) => {
     const item = ITEMS_BANK.find((it: any) => it.id === id);
     const realErr = (state.realErrors || []).find((e) => e.id === id);
-    const label = item ? item.speak : realErr ? realErr.heardIt : id;
+    const vocabItem = VOCAB_BANK.find((v) => v.id === id);
+    const ffItem = FALSE_FRIENDS_BANK.find((f) => f.id === id);
+
+    const label = item
+      ? item.speak
+      : realErr
+        ? realErr.heardIt
+        : vocabItem
+          ? vocabItem.kind === 'verb'
+            ? vocabItem.infinitive
+            : vocabItem.it
+          : ffItem
+            ? `${ffItem.it} (false friend)`
+            : id;
     return { label, misses };
   });
 

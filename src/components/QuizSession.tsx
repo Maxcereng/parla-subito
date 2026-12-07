@@ -350,6 +350,27 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       return false;
     };
 
+    // 0. Banco léxico completo (1,000 palabras + 100 false friends)
+    for (const entry of VOCAB_BANK) {
+      if (entry.kind === 'verb') {
+        const inf = entry.infinitive.toLowerCase();
+        if (!isSpoiler(inf, entry.es)) map.set(inf, `${entry.es} (infinitivo)`);
+        for (const form of Object.values(entry.present)) {
+          const clean = form.toLowerCase();
+          if (!isSpoiler(clean, entry.es)) map.set(clean, `${entry.es} (${entry.infinitive})`);
+        }
+      } else {
+        const word = entry.it.toLowerCase();
+        if (!isSpoiler(word, entry.es)) map.set(word, entry.es);
+      }
+    }
+
+    for (const ff of FALSE_FRIENDS_BANK) {
+      const word = ff.it.toLowerCase();
+      const tip = `${ff.itMeaning} (⚠️ no "${ff.esLookalike}")`;
+      if (!isSpoiler(word, tip)) map.set(word, tip);
+    }
+
     // 1. Modismos indivisibles base
     for (const [phrase, trans] of Object.entries(MULTIWORD_DICT)) {
       if (!isSpoiler(phrase, trans)) map.set(phrase.toLowerCase(), trans);

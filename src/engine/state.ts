@@ -1,4 +1,6 @@
 import { WEEKS_PLAN, SUBLEVELS_META, ITEMS_BANK } from '../data/data.js';
+import { VOCAB_BANK } from '../data/vocab';
+import { FALSE_FRIENDS_BANK } from '../data/falseFriends';
 
 const STORAGE_KEY = 'parla_subito_state_v2';
 const LEGACY_KEYS = ['parla_subito_state_v1', 'parla_subito_state'];
@@ -225,6 +227,59 @@ export function getDueItems(state: AppState) {
       answer: err.meaningEs,
       note: `Frase guardada en contexto: ${err.context}`
     }));
+    const allVocabMeanings = VOCAB_BANK.map((v) => v.es);
+  const dueFromVocab = VOCAB_BANK.filter((entry) => {
+    const s = state.srs[entry.id];
+    return s && s.nextReview <= now;
+  }).map((entry) => {
+    const itLabel =
+      entry.kind === 'verb'
+        ? entry.infinitive
+        : entry.kind === 'noun'
+          ? `${entry.article}${entry.article.endsWith("'") ? '' : ' '}${entry.it}`
+          : entry.it;
+    const distractors = allVocabMeanings
+      .filter((m) => m !== entry.es)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+    return {
+      id: entry.id,
+      topic: entry.category,
+      type: 'mcq',
+      prompt: `¿Qué significa '${itLabel}' en español?`,
+      speak: itLabel,
+      options: [entry.es, ...distractors].sort(() => Math.random() - 0.5),
+      answer: entry.es,
+      note: `Ejemplo: "${entry.exampleIt}" (${entry.exampleEs})`
+    };
+  });
+
+  const allFfMeanings = FALSE_FRIENDS_BANK.map((f) => f.itMeaning);
+  const dueFromFalseFriends = FALSE_FRIENDS_BANK.filter((ff) => {
+    const s = state.srs[ff.id];
+    return s && s.nextReview <= now;
+  }).map((ff) => {
+    const cleanTrap =
+      ff.esLookalike.toLowerCase() !== ff.itMeaning.toLowerCase()
+        ? ff.esLookalike
+        : `${ff.esLookalike} (trampa)`;
+    const others = allFfMeanings
+      .filter((m) => m.toLowerCase() !== ff.itMeaning.toLowerCase() && m.toLowerCase() !== cleanTrap.toLowerCase())
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 2);
+    return {
+      id: ff.id,
+      topic: ff.category,
+      type: 'mcq',
+      prompt: `🎭 ¡Cuidado con la trampa! En italiano, '${ff.it}' significa:`,
+      speak: ff.it,
+      options: [ff.itMeaning, cleanTrap, ...others].sort(() => Math.random() - 0.5),
+      answer: ff.itMeaning,
+      note: `⚠️ '${ff.it}' = ${ff.itMeaning} (NO "${ff.esLookalike}", que en italiano se dice "${ff.esLookalikeInIt}").`
+    };
+  });
+
+  return [...dueFromReal, ...dueFromBank, ...dueFromVocab, ...dueFromFalseFriends];
 
   return [...dueFromReal, ...dueFromBank];
 }
