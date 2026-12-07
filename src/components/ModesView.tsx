@@ -25,6 +25,15 @@ export const ModesView: React.FC<ModesViewProps> = ({ state, onStartQuiz }) => {
       </div>
 
       <div className="card">
+        <span className="week-tag">Trappole Español ↔ Italiano</span>
+        <h2 style={{ margin: '6px 0' }}>🎭 False Friends (Falsos Amigos)</h2>
+        <p className="muted">Evita confusiones clásicas como burro, salire, caldo, guardare o largo.</p>
+        <button className="btn btn-primary" type="button" onClick={() => onStartQuiz({ mode: 'false_friends' })}>
+          Gioca ai False Friends
+        </button>
+      </div>
+
+      <div className="card">
         <span className="week-tag">Modo Campo</span>
         <h2 style={{ margin: '6px 0' }}>⚽ Calcio con gli amici</h2>
         <p className="muted">Tasti XXL, alto contrasto e frasi vere da partitella.</p>

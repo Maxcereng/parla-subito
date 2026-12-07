@@ -3,6 +3,7 @@ import { ITEMS_BANK, GRAMMAR_MODULES, READINGS_BANK } from '../data/data.js';
 import { AppState, getDueItems } from '../engine/state';
 import { speakItalian } from '../engine/tts';
 import { VOCAB_BANK } from '../data/vocab';
+import { FALSE_FRIENDS_BANK } from '../data/falseFriends';
 
 export interface QuizConfig {
   mode: string;
@@ -149,7 +150,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
     }
     if (config.mode === 'reading' && config.readingId) {
       const r: any = READINGS_BANK.find((rd: any) => rd.id === config.readingId);
-      return { items: r ? r.questions : [], initialItems: r ? r.questions : [], readingContext: r || null };
+      return { initialItems: r ? r.questions : [], readingContext: r || null };
     }
     if (config.mode === 'srs') {
       const due = getDueItems(state);
@@ -182,6 +183,35 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       const fallback = list.length > 0 ? list : shuffle(ITEMS_BANK).slice(0, 10);
       return { initialItems: shuffle(fallback).slice(0, 10), readingContext: null };
     }
+    if (config.mode === 'false_friends') {
+   const chosen = shuffle(FALSE_FRIENDS_BANK).slice(0, 10);
+   const allRealMeanings = FALSE_FRIENDS_BANK.map((f) => f.itMeaning);
+
+   const generated = chosen.map((ff) => {
+     // Metemos siempre el falso amigo en español como trampa principal + 2 distractores reales distintos
+     const trap = `${ff.esLookalike} (trampa)`;
+     const cleanTrap = ff.esLookalike.toLowerCase() !== ff.itMeaning.toLowerCase() ? ff.esLookalike : trap;
+     const otherDistractors = shuffle(
+       allRealMeanings.filter(
+         (m) =>
+           m.toLowerCase() !== ff.itMeaning.toLowerCase() &&
+           m.toLowerCase() !== cleanTrap.toLowerCase()
+       )
+     ).slice(0, 2);
+
+     return {
+       id: ff.id,
+       topic: ff.category,
+       type: 'mcq',
+       prompt: `🎭 ¡Cuidado con la trampa! En italiano, '${ff.it}' significa:`,
+       speak: ff.it,
+       options: shuffle([ff.itMeaning, cleanTrap, ...otherDistractors]),
+       answer: ff.itMeaning,
+       note: `⚠️ '${ff.it}' = ${ff.itMeaning} (NO "${ff.esLookalike}", que en italiano se dice "${ff.esLookalikeInIt}").`
+     };
+   });
+   return { initialItems: generated, readingContext: null };
+ }
     if (config.mode === 'vocab') {
       const pool = config.topic
         ? VOCAB_BANK.filter((v) => v.category === config.topic)
@@ -235,10 +265,18 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 
   const initialTotal = initialItems.length;
   const current: any = queue && queue.length > 0 ? queue[idx] : null;
-  const isBuilder = Boolean(current && (current.type === 'builder' || Array.isArray(current.tokens)));
+  const isBuilder = Boolean(
+    current &&
+      (current.type === 'builder' ||
+        Array.isArray(current.tokens) ||
+        Array.isArray(current.targetTokens))
+  );
 
   const correctAnswerText = useMemo(() => {
     if (!current) return '';
+    if (Array.isArray(current.targetTokens)) {
+      return current.targetTokens.join(' ');
+    }
     if (typeof current.answer === 'number' && Array.isArray(current.options)) {
       return String(current.options[current.answer] ?? '');
     }
@@ -262,6 +300,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
 
   const doesSpeakRevealAnswer = useMemo(() => {
     if (!current || isListeningChallenge) return false;
+    if (isBuilder) return true;
     const normSpeak = normalizeStr(String(current.speak || ''));
     const normAns = normalizeStr(correctAnswerText);
     const normPhon = normalizeStr(String(current.phonetic || '').replace(/-/g, ''));
@@ -273,7 +312,7 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
       return true;
     }
     return false;
-  }, [current, correctAnswerText, isListeningChallenge]);
+  }, [current, correctAnswerText, isListeningChallenge, isBuilder]);
 
   const quotedPromptItalian = useMemo(() => {
     if (!current) return null;
@@ -460,6 +499,10 @@ export const QuizSession: React.FC<QuizSessionProps> = ({
   const shuffledOptions = useMemo(() => {
     if (!current) return [];
     if (isBuilder) {
+      if (Array.isArray(current.targetTokens)) {
+        const extras = Array.isArray(current.extraTokens) ? current.extraTokens : [];
+        return shuffle([...current.targetTokens, ...extras]);
+      }
       const rawTokens = Array.isArray(current.tokens)
         ? current.tokens
         : correctAnswerText.split(/\s+/).filter(Boolean);
